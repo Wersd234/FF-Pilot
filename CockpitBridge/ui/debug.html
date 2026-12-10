@@ -289,11 +289,13 @@
 
   /* 占星卡槽：4 个固定位置，打出去只熄灭不位移 */
   .rcards { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; }
-  .rcard { border:1px solid #24363d; padding:2px 1px; text-align:center; line-height:1.3; overflow:hidden; }
+  .rcard { border:1px solid #24363d; padding:2px 1px; text-align:center; line-height:1.25; overflow:hidden; }
   .rcard .rslot { color:#6d868c; font-size:8px; letter-spacing:.04em; }
   .rcard .ricon { width:20px; height:20px; object-fit:contain; display:block; margin:0 auto 1px; }
-  .rcard .rname { font-size:11px; font-weight:700; }
-  .rcard .reff { font-size:9px; opacity:.9; }
+  .rcard .rname { font-size:10px; opacity:.85; }
+  .rcard .reff { font-size:12px; font-weight:700; }
+  .rcard[data-active="1"] { cursor:pointer; }
+  .rcard[data-active="1"]:hover { filter:brightness(1.25); }
   .rcard.played { opacity:.32; color:#3c4c52; }
   .rcard.tone-red { border-color:#ff3b47; color:#ff9aa0; }
   .rcard.tone-blue { border-color:#4aa8ff; color:#a8d2ff; }
@@ -1021,12 +1023,23 @@ function renderGauge(g) {
   // 占星：4 个固定卡槽（出卡 I/II/III + 小奥秘），打掉只熄灭不位移
   if (g.parts.some(p => p.kind === 'card')) {
     body.innerHTML = `<div class="rcards">` + g.parts.map(p => `
-      <div class="rcard ${p.active ? 'tone-' + (p.tone || 'green') : 'played'}">
+      <div class="rcard ${p.active ? 'tone-' + (p.tone || 'green') : 'played'}"
+           data-action="${p.actionId || 0}" data-active="${p.active ? 1 : 0}">
         <div class="rslot">${esc(p.label)}</div>
         ${p.iconId ? `<img class="ricon" src="/api/icon/${p.iconId}.png" alt="">` : ''}
         <div class="rname">${esc(p.text)}</div>
         <div class="reff">${esc(p.effect || '')}</div>
       </div>`).join('') + `</div>`;
+
+    // 点卡片 = 对当前目标出这张卡
+    body.querySelectorAll('.rcard').forEach(el => {
+      el.onclick = () => {
+        const actionId = Number(el.dataset.action);
+        if (!actionId || el.dataset.active !== '1') return;
+        sfxTap();
+        send({ type: 'play_card', actionId });
+      };
+    });
     return;
   }
 

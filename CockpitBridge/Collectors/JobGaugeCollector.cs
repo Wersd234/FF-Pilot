@@ -22,6 +22,7 @@ public sealed class JobGaugeCollector
     private uint[] drawActionIds = Array.Empty<uint>();
     private bool drawResolved;
     private readonly Dictionary<string, uint> cardIcons = new();
+    private readonly Dictionary<string, uint> cardActionIds = new();
 
     /// <summary>8 张卡在 Action 表里的国服名，用来反查原版卡面图标。</summary>
     private static readonly string[] CardActionNames =
@@ -246,6 +247,7 @@ public sealed class JobGaugeCollector
                 if (Array.IndexOf(CardActionNames, name) >= 0 && !this.cardIcons.ContainsKey(name))
                 {
                     this.cardIcons[name] = action.Icon;
+                    this.cardActionIds[name] = id;
                 }
             }
 
@@ -264,10 +266,12 @@ public sealed class JobGaugeCollector
 
         var (name, effect, tone) = CardInfo(card);
         uint iconId = 0;
+        uint actionId = 0;
         var actionName = CardActionName(card);
         if (actionName.Length > 0)
         {
             this.cardIcons.TryGetValue(actionName, out iconId);
+            this.cardActionIds.TryGetValue(actionName, out actionId);
         }
 
         return new GaugePartDto
@@ -278,6 +282,7 @@ public sealed class JobGaugeCollector
             Effect = effect,
             Tone = tone,
             IconId = iconId,
+            ActionId = actionId,
             Active = name.Length > 0,
         };
     }

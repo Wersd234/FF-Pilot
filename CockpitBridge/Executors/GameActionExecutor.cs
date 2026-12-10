@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using CockpitBridge.Dto;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 
 namespace CockpitBridge.Executors;
@@ -120,6 +121,9 @@ public sealed class GameActionExecutor
 
             case "trigger_global":
                 return this.TriggerGlobal(command);
+
+            case "play_card":
+                return this.PlayCard(command);
 
             case "set_global_binding":
                 return this.SetGlobalBinding(command);
@@ -248,6 +252,42 @@ public sealed class GameActionExecutor
         return Ack(command, true, null);
     }
 
+    /// <summary>
+    /// 占星出卡：把卡当作 Action 直接对当前目标施放。
+    /// 目标必须是可选中的队员；actionId 由后端在卡面解析时一并给出。
+    /// </summary>
+    private unsafe AckDto PlayCard(CommandDto command)
+    {
+        if (command.ActionId == 0)
+        {
+            return Ack(command, false, "bad_params");
+        }
+
+        var target = this.targetManager.Target;
+        if (target is null)
+        {
+            return Ack(command, false, "no_target");
+        }
+
+        var manager = ActionManager.Instance();
+        if (manager is null)
+        {
+            return Ack(command, false, "not_in_game");
+        }
+
+        var used = manager->UseAction(
+            ActionType.Action,
+            command.ActionId,
+            target.GameObjectId,
+            0,
+            ActionManager.UseActionMode.None,
+            0,
+            null);
+
+        this.log.Debug($"[MS-HUD] play_card {command.ActionId} -> {used}");
+        return Ack(command, used, used ? null : "exec_failed");
+    }
+
     private unsafe AckDto TriggerGlobal(CommandDto command)
     {
         var index = command.Row;
@@ -357,6 +397,7 @@ public sealed class GameActionExecutor
         {
             "trigger_cell" => this.PendingCellKey(command),
             "trigger_global" => $"global:{command.Row}",
+            "play_card" => $"play:{command.ActionId}",
             "target_member" => $"target:{command.EntityId}",
             _ => string.Empty,
         };

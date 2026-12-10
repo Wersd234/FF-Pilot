@@ -81,6 +81,9 @@ public sealed class GaugePartDto
 
     /// <summary>card 类型的图标 ID（游戏原版卡面），0 表示没查到。</summary>
     public uint IconId { get; set; }
+
+    /// <summary>card 类型对应的 Action ID（用于点击出卡）。</summary>
+    public uint ActionId { get; set; }
 }
 
 /// <summary>目标/焦点的战斗信息：血量、咏唱、以及"我自己挂上去的"状态（DOT 等）。</summary>

@@ -52,6 +52,8 @@ public sealed unsafe class GridCollector
         var module = RaptureHotbarModule.Instance();
         Dictionary<uint, (double Total, double Remaining)>? cooldowns =
             config.EnableCooldown ? BuildCooldownMap() : null;
+        Dictionary<int, (double Total, double Remaining)>? groupCooldowns =
+            config.EnableCooldown ? BuildRecastGroupMap() : null;
 
         for (var row = 0; row < grid.Rows; row++)
         {
@@ -82,7 +84,7 @@ public sealed unsafe class GridCollector
                     continue;
                 }
 
-                this.FillSlot(module, binding, cell, cooldowns, player);
+                this.FillSlot(module, binding, cell, cooldowns, groupCooldowns, player);
                 grid.Cells.Add(cell);
             }
         }
@@ -95,6 +97,8 @@ public sealed unsafe class GridCollector
         var module = RaptureHotbarModule.Instance();
         Dictionary<uint, (double Total, double Remaining)>? cooldowns =
             config.EnableCooldown ? BuildCooldownMap() : null;
+        Dictionary<int, (double Total, double Remaining)>? groupCooldowns =
+            config.EnableCooldown ? BuildRecastGroupMap() : null;
 
         var count = Math.Max(1, config.GlobalCount);
         for (var i = 0; i < count; i++)
@@ -112,7 +116,7 @@ public sealed unsafe class GridCollector
 
             if (module is not null)
             {
-                this.FillSlot(module, binding, cell, cooldowns, player);
+                this.FillSlot(module, binding, cell, cooldowns, groupCooldowns, player);
             }
 
             output.Add(cell);
@@ -134,6 +138,40 @@ public sealed unsafe class GridCollector
         RaptureHotbarModule.HotbarSlotType.Mount => "Mount",
         _ => "Other",
     };
+
+    /// <summary>
+    /// 冷却组映射：Cooldowns 的索引就是 recast group 的 0 基下标。
+    /// Lumina 的 CooldownGroup / AdditionalCooldownGroup 是 1 基，使用时减 1。
+    /// </summary>
+    public static unsafe Dictionary<int, (double Total, double Remaining)> BuildRecastGroupMap()
+    {
+        var map = new Dictionary<int, (double, double)>();
+        var manager = ActionManager.Instance();
+        if (manager is null)
+        {
+            return map;
+        }
+
+        var span = manager->Cooldowns;
+        for (var i = 0; i < span.Length; i++)
+        {
+            ref var detail = ref span[i];
+            if (!detail.IsActive)
+            {
+                continue;
+            }
+
+            var remaining = detail.Total - detail.Elapsed;
+            if (remaining <= 0)
+            {
+                continue;
+            }
+
+            map[i] = (Math.Round(detail.Total, 2), Math.Round(remaining, 2));
+        }
+
+        return map;
+    }
 
     /// <summary>
     /// 从 ActionManager.Cooldowns（managed Span 属性）一次性建立 actionId → 冷却 的映射。
@@ -175,6 +213,7 @@ public sealed unsafe class GridCollector
         CellBinding binding,
         GridCellDto cell,
         Dictionary<uint, (double Total, double Remaining)>? cooldowns,
+        Dictionary<int, (double Total, double Remaining)>? groupCooldowns,
         PlayerDto player)
     {
         try
@@ -190,13 +229,58 @@ public sealed unsafe class GridCollector
             cell.IconId = slot->IconId;
             cell.Kind = MapKind(slot->CommandType);
 
-            // ApparentActionId 是引擎算好的"当前实际技能"（连击替换后），优先用它
-            cell.ActionId = slot->ApparentActionId != 0 ? slot->ApparentActionId : slot->CommandId;
+            var rawId = slot->CommandId;
+            var adjustedId = slot->ApparentActionId != 0 ? slot->ApparentActionId : rawId;
+            cell.ActionId = adjustedId;
 
-            if (cooldowns is not null && cell.ActionId != 0 && cooldowns.TryGetValue(cell.ActionId, out var cd))
+            // 冷却：原始 ID、替换后 ID、以及两者的冷却组（含 GCD 共用组）取剩余最长的那条。
+            // 这样「星极抽卡 → 灵极抽卡」这类替换技能、以及共用冷却的技能都能正确转圈。
+            var bestRemaining = 0.0;
+            var bestTotal = 0.0;
+
+            void ConsiderAction(uint actionId)
             {
-                cell.CooldownTotal = cd.Total;
-                cell.CooldownRemaining = cd.Remaining;
+                if (cooldowns is not null
+                    && cooldowns.TryGetValue(actionId, out var direct)
+                    && direct.Remaining > bestRemaining)
+                {
+                    bestRemaining = direct.Remaining;
+                    bestTotal = direct.Total;
+                }
+            }
+
+            void ConsiderGroup(int group)
+            {
+                if (groupCooldowns is not null
+                    && group >= 0
+                    && groupCooldowns.TryGetValue(group, out var detail)
+                    && detail.Remaining > bestRemaining)
+                {
+                    bestRemaining = detail.Remaining;
+                    bestTotal = detail.Total;
+                }
+            }
+
+            ConsiderAction(rawId);
+            ConsiderAction(adjustedId);
+
+            var sheet = this.GetActionSheet();
+            foreach (var actionId in new[] { rawId, adjustedId })
+            {
+                var action = sheet is null ? default : sheet.GetRow(actionId);
+                if (action.RowId == 0)
+                {
+                    continue;
+                }
+
+                ConsiderGroup(action.CooldownGroup - 1);
+                ConsiderGroup(action.AdditionalCooldownGroup - 1);
+            }
+
+            if (bestRemaining > 0)
+            {
+                cell.CooldownRemaining = bestRemaining;
+                cell.CooldownTotal = bestTotal;
             }
 
             // ⚠ 危险区：以下 HotbarSlot 成员函数在 CS 7.58 下从插件调用会触发原生访问冲突，
