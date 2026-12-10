@@ -210,6 +210,32 @@ cell.ActionId = slot->ApparentActionId != 0 ? slot->ApparentActionId : slot->Com
 
 ---
 
+### 2.7 光标锚定：触摸时机的坑（2026-12-10）
+
+**现象**：外壳里点副屏，鼠标仍被拽到副屏，锚定看起来没生效（`SetCursorPos` 明明返回 `True`）。
+
+**根因**：Windows 在**投递 `pointerdown` 之前**就已经把系统光标移到了触点。所以
+「在 `touch_start` 里 `GetCursorPos` 保存位置」保存到的是**副屏坐标**，抬手后弹回原地 = 什么都没发生。
+
+**解法**：
+- 外壳每 **30ms** 采样一次光标，**只缓存落在主屏（`Screen.PrimaryScreen.Bounds`）内的坐标**；
+- `touch_start` 不做任何记录，`touch_end` 用缓存点 `SetCursorPos`；
+- 仅在「铺在非主屏」时启用，窗口化调试模式下关闭，避免和正常用鼠标打架。
+
+**验证**（`%TEMP%\cockpitshell.log`）：
+
+```
+17:34:34 touch_start
+17:34:34 touch_end -> SetCursorPos(1170,792) ok=True
+17:34:37 touch_end -> SetCursorPos(1204,755) ok=True   （连点 5 次全部 ok）
+```
+
+复查 `GetCursorPos` → (260, 702)，仍在主屏。
+
+**教训**：涉及「系统副作用」的功能，**副作用的时间点往往早于事件回调**；要记录"变化前"的状态，只能持续采样，不能等到事件里再读。
+
+---
+
 ## 3. 文档需要同步修改的点（已执行）
 
 | 位置 | 原假设 | 实测后 |
