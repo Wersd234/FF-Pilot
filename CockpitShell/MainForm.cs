@@ -27,6 +27,7 @@ public sealed class MainForm : Form
     private const int WsExToolWindow = 0x00000080;
     private const int GwlExStyle = -20;
     private const int WmMouseActivate = 0x0021;
+    private const int WmDisplayChange = 0x007E;
     private const int MaNoActivate = 3;
 
     private readonly string[] args;
@@ -43,6 +44,8 @@ public sealed class MainForm : Form
 
     /// <summary>cockpit 覆盖的屏幕矩形（物理像素）。</summary>
     private Rectangle cockpitBounds;
+
+    private readonly object boundsLock = new();
 
     private bool anchorCursor;
     private bool guardCursor;
@@ -97,12 +100,35 @@ public sealed class MainForm : Form
         }
 
         base.WndProc(ref m);
+
+        if (m.Msg == WmDisplayChange)
+        {
+            // 显示器排列 / 分辨率变化：窗口的物理坐标会失效，重新定位一次
+            Log("WM_DISPLAYCHANGE -> re-place");
+            try
+            {
+                this.BeginInvoke(new Action(() =>
+                {
+                    this.PlaceOnScreen();
+                    this.HardenChildren();
+                }));
+            }
+            catch
+            {
+                // 正在销毁时忽略
+            }
+        }
     }
 
     private ContextMenuStrip BuildTrayMenu()
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("重新加载页面", null, (_, _) => this.Navigate());
+        menu.Items.Add("重新定位到副屏", null, (_, _) =>
+        {
+            this.PlaceOnScreen();
+            Log("manual re-place");
+        });
         menu.Items.Add("切换置顶", null, (_, _) => this.TopMost = !this.TopMost);
 
         this.guardMenuItem = new ToolStripMenuItem("阻止光标进入副屏") { CheckOnClick = true };
@@ -181,7 +207,11 @@ public sealed class MainForm : Form
         this.FormBorderStyle = FormBorderStyle.None;
         this.Bounds = target.Bounds;
 
-        this.cockpitBounds = target.Bounds;
+        lock (this.boundsLock)
+        {
+            this.cockpitBounds = target.Bounds;
+        }
+
         this.anchorCursor = !target.Primary;
         this.guardCursor = !target.Primary && !this.args.Contains("--no-guard", StringComparer.OrdinalIgnoreCase);
 
@@ -219,9 +249,15 @@ public sealed class MainForm : Form
                 if (this.guardCursor && !this.guardSuppress && GetCursorPos(out var p))
                 {
                     var point = new Point(p.X, p.Y);
-                    if (this.cockpitBounds.Contains(point))
+                    Rectangle rect;
+                    lock (this.boundsLock)
                     {
-                        var clamped = ClampOutside(this.cockpitBounds, point);
+                        rect = this.cockpitBounds;
+                    }
+
+                    if (rect.Width > 0 && rect.Height > 0 && rect.Contains(point))
+                    {
+                        var clamped = ClampOutside(rect, point);
                         SetCursorPos(clamped.X, clamped.Y);
                     }
                 }
@@ -275,7 +311,13 @@ public sealed class MainForm : Form
         }
 
         var point = new Point(p.X, p.Y);
-        if (!this.cockpitBounds.Contains(point))
+        Rectangle rect;
+        lock (this.boundsLock)
+        {
+            rect = this.cockpitBounds;
+        }
+
+        if (rect.Width <= 0 || !rect.Contains(point))
         {
             this.lastSafeCursor = point;
         }
