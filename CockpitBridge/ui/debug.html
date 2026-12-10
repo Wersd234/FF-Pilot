@@ -220,17 +220,25 @@
   .radar-tot b { color:#ffb648; font-weight:400; }
 
   .radar-sub { display:flex; align-items:center; gap:10px; margin-top:5px; }
-  .dotstate {
-    position:relative; min-width:104px; text-align:center; padding:2px 8px 5px;
-    border:1px solid #223a42; font-size:11px; color:#3a4c52; flex:none;
-  }
-  .dotstate .dotbar { position:absolute; left:0; bottom:0; height:2px; width:0%; background:var(--am); }
-  .dotstate.on { border-color:#ffb648; color:#ffb648; }
-  .dotstate.nodot { border-color:#ff8b3d; color:#ff8b3d; }
-  .dotstate.warn { animation: dotblink .9s ease-in-out infinite; }
-  @keyframes dotblink { 0%,100% { opacity:1; } 50% { opacity:.4; } }
 
   .reactor-extra { margin-top:auto; display:flex; flex-direction:column; gap:4px; border-top:1px solid #17262c; padding-top:6px; }
+
+  /* DOT / HOT 监控：>=15s 绿，5-15s 黄，<5s 红 */
+  .dotpanel { display:flex; flex-direction:column; gap:3px; margin-top:auto; padding-top:4px; }
+  .dotempty { font-size:10px; color:#2c4046; text-align:center; padding:4px 0; }
+  .dotempty.nodot { color:#ff8b3d; }
+  .dotrow { display:flex; align-items:center; gap:6px; font-size:11px; }
+  .dotrow img { width:16px; height:16px; object-fit:cover; flex:none; display:block; }
+  .dotrow .dotname { width:72px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dotrow .dotwrap { flex:1; height:4px; background:#0d161a; position:relative; }
+  .dotrow .dotwrap > i { position:absolute; inset:0 auto 0 0; }
+  .dotrow .dottime { width:42px; text-align:right; font-variant-numeric:tabular-nums; }
+  .dotrow.ok { color:var(--gr); }
+  .dotrow.ok .dotwrap > i { background:var(--gr); }
+  .dotrow.warn { color:var(--am); }
+  .dotrow.warn .dotwrap > i { background:var(--am); }
+  .dotrow.crit { color:var(--rd); }
+  .dotrow.crit .dotwrap > i { background:var(--rd); }
   .rlights { display:flex; gap:5px; }
   .rlight { flex:1; text-align:center; font-size:10px; padding:2px 0; border:1px solid #223a42; color:#3a4c52; }
   .rlight.on { border-color:var(--gr); color:var(--gr); }
@@ -388,10 +396,6 @@
         <div class="radar-bar"><i id="r-thp" style="width:0%"></i></div>
         <div class="radar-sub">
           <span class="radar-tot" id="r-ttot"></span>
-          <span class="dotstate" id="r-dotstate">
-            <span class="dotlabel">DOT —</span>
-            <i class="dotbar"></i>
-          </span>
         </div>
 
         <div class="cast hidden" id="r-tcast">
@@ -430,6 +434,7 @@
             <span class="drawinfo" id="reactor-draw"></span>
           </div>
           <div id="reactor" class="reactor-body"></div>
+          <div class="dotpanel" id="r-dotpanel"></div>
           <div class="reactor-extra">
             <div class="rlights" id="r-lights"></div>
             <div class="rmeta" id="r-cohealer"></div>
@@ -836,7 +841,6 @@ function applyTarget(t, prefix, withDots) {
     hpEl.style.width = '0%';
     castEl.classList.add('hidden');
     if (withDots) $('r-tdots').innerHTML = '';
-    if (prefix === 'r-t') renderDotState(null);
     return;
   }
 
@@ -848,7 +852,6 @@ function applyTarget(t, prefix, withDots) {
   if (prefix === 'r-t') {
     const totEl = $('r-ttot');
     totEl.innerHTML = t.targetOfTargetName ? `目标的目标: <b>${esc(t.targetOfTargetName)}</b>` : '';
-    renderDotState(t);
   }
 
   if (t.isCasting && t.castTotal > 0) {
@@ -872,46 +875,49 @@ function applyTarget(t, prefix, withDots) {
   }
 }
 
-/* ---------------- DOT 状态块 ---------------- */
-function renderDotState(t) {
-  const el = $('r-dotstate');
-  const label = el.querySelector('.dotlabel');
-  const bar = el.querySelector('.dotbar');
-
-  el.className = 'dotstate';
-  bar.style.width = '0%';
+/* ---------------- DOT / HOT 监控（反应炉下方） ---------------- */
+function renderDots(t) {
+  const el = $('r-dotpanel');
 
   if (!t || !t.entityId) {
-    el.style.visibility = 'hidden';
-    label.textContent = '';
+    el.innerHTML = '<div class="dotempty">无目标</div>';
     return;
   }
 
-  el.style.visibility = 'visible';
-
-  // 队友目标：不做 DOT 判断，暗灰占位
   if (!t.isHostileTarget) {
-    label.textContent = 'DOT —';
+    el.innerHTML = '<div class="dotempty">目标是队友 · 不监控 DOT</div>';
     return;
   }
 
-  const rem = t.dotRemaining;
-  if (rem == null || rem <= 0) {
-    el.classList.add('nodot');
-    label.textContent = 'NO DOT';
+  const own = (t.ownStatuses || [])
+    .filter(x => x.remaining > 0)
+    .sort((a, b) => a.remaining - b.remaining)
+    .slice(0, 3);
+
+  if (own.length === 0) {
+    el.innerHTML = '<div class="dotempty nodot">NO DOT / HOT</div>';
     return;
   }
 
-  el.classList.add('on');
-  if (rem <= 3.5) el.classList.add('warn');
-  label.textContent = `DOT ${rem.toFixed(1)}s`;
-  // 治疗 DOT 通常 30 秒，按 30 折算底边进度
-  bar.style.width = Math.min(100, (rem / 30) * 100) + '%';
+  el.innerHTML = own.map(st => {
+    const rem = st.remaining;
+    const cls = rem >= 15 ? 'ok' : rem >= 5 ? 'warn' : 'crit';
+    const width = Math.min(100, (rem / 30) * 100);
+    const icon = st.iconId ? `<img src="/api/icon/${st.iconId}.png" alt="">` : '';
+    const name = esc(st.name || ('#' + st.id));
+    return `<div class="dotrow ${cls}" title="${name}">
+      ${icon}
+      <span class="dotname">${name}</span>
+      <span class="dotwrap"><i style="width:${width}%"></i></span>
+      <span class="dottime">${rem.toFixed(1)}s</span>
+    </div>`;
+  }).join('');
 }
 
 function renderRadar(s) {
   applyTarget(s.target, 'r-t', true);
   applyTarget(s.focus, 'r-f', false);
+  renderDots(s.target);
 }
 
 /* ---------------- 反应炉附加：状态灯 / 搭档 / 计数 ---------------- */
