@@ -41,13 +41,32 @@
     display:grid; grid-template-columns: var(--w-left) auto 1fr;
     gap:8px; padding:8px; min-height:0;
   }
-  .panel { border:1px solid var(--line); background:var(--panel); min-height:0; display:flex; flex-direction:column; position:relative; }
-  /* 四角小括号：只做 35% 透明度的青色，暗示"仪表盘"而不抢注意力 */
-  .panel::before, .panel::after { content:""; position:absolute; width:9px; height:9px; pointer-events:none; opacity:.35; }
-  .panel::before { left:-1px; top:-1px; border-left:1px solid var(--cy); border-top:1px solid var(--cy); }
-  .panel::after { right:-1px; bottom:-1px; border-right:1px solid var(--cy); border-bottom:1px solid var(--cy); }
+  .panel {
+    background:var(--panel); min-height:0; display:flex; flex-direction:column; position:relative;
+    border:none;
+    box-shadow: inset 0 0 0 1px var(--line);
+    /* 切角：左上 / 右下各切 12px，机甲感来源 */
+    clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  }
+  /* 切角处的强调短线，比四角括号含蓄 */
+  .panel::before {
+    content:""; position:absolute; left:12px; top:0; width:26px; height:1px; background:var(--cy); opacity:.45;
+  }
+  .panel::after {
+    content:""; position:absolute; right:0; bottom:12px; width:1px; height:26px; background:var(--cy); opacity:.45;
+  }
   .panel-head { display:flex; gap:8px; align-items:center; padding:4px 8px; border-bottom:1px solid var(--line); font-size:11px; letter-spacing:.12em; color:#7f9aa1; text-transform:uppercase; }
   .panel-body { flex:1; min-height:0; overflow:auto; }
+
+  /* ---------- tabs ---------- */
+  .tabs { display:flex; gap:2px; margin-left:auto; }
+  .tab {
+    padding:2px 8px; font-size:10px; letter-spacing:.1em; cursor:pointer;
+    background:transparent; border:1px solid transparent; color:#6d868c;
+  }
+  .tab:hover { color:var(--tx); }
+  .tab.on { color:var(--cy); border-color:#264a52; background:#0d1a1e; }
+  .hidden { display:none !important; }
 
   /* ---------- party ---------- */
   table { width:100%; border-collapse:collapse; }
@@ -235,10 +254,18 @@
     <div id="grid-wrap"><div id="grid"></div></div>
   </section>
 
-  <!-- 右舱：遥测 -->
+  <!-- 右舱：遥测（三页签） -->
   <section class="panel">
-    <div class="panel-head">Telemetry</div>
-    <div class="panel-body tele">
+    <div class="panel-head">
+      <span>Telemetry</span>
+      <div class="tabs" id="tabs">
+        <button class="tab on" data-tab="combat">COMBAT</button>
+        <button class="tab" data-tab="gear">GEAR</button>
+        <button class="tab" data-tab="system">SYSTEM</button>
+      </div>
+    </div>
+
+    <div class="panel-body tele" id="view-combat">
       <div class="tele-block">
         <div class="tele-label">自身</div>
         <div class="tele-row">
@@ -262,6 +289,50 @@
           <div><b>右舱格</b> → 触发绑定的热键</div>
           <div><b>编辑绑定</b> → 点格子选热键栏</div>
           <div><b>光标锁定</b> → 关掉后鼠标可进本屏</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-body tele hidden" id="view-gear">
+      <div class="tele-block">
+        <div class="tele-label">换装套装</div>
+        <div class="tele-hint">
+          <div>把游戏里的换装套装拖到任意热键栏，</div>
+          <div>再在右舱「编辑绑定」里绑到格子上即可触发。</div>
+          <div style="margin-top:8px;color:#6d868c">之所以不单独做列表：<br>走热键栏槽位能自动带上职业、装备与图标。</div>
+        </div>
+      </div>
+      <div class="tele-block">
+        <div class="tele-label">常用宏</div>
+        <div class="tele-hint">
+          <div>同理：宏拖到热键栏 → 绑定格子。</div>
+          <div style="color:#6d868c">宏文本不会在副屏渲染，只会显示宏图标。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-body tele hidden" id="view-system">
+      <div class="tele-block">
+        <div class="tele-label">链路</div>
+        <div class="tele-hint">
+          <div>端口&nbsp;&nbsp;<b id="s-port">—</b></div>
+          <div>状态&nbsp;&nbsp;<b id="s-state">—</b></div>
+          <div>协议&nbsp;&nbsp;<b>v1 · apiLevel 15</b></div>
+        </div>
+      </div>
+      <div class="tele-block">
+        <div class="tele-label">显示</div>
+        <div class="tele-hint">
+          <div>光标锁定&nbsp;&nbsp;<b id="s-guard">—</b></div>
+          <div>音效&nbsp;&nbsp;<b id="s-mute">—</b></div>
+          <div style="color:#6d868c">两者都在顶栏切换。</div>
+        </div>
+      </div>
+      <div class="tele-block">
+        <div class="tele-label">外壳</div>
+        <div class="tele-hint">
+          <div>托盘图标 → 重新加载 / 重新定位 / 退出</div>
+          <div style="color:#6d868c">窗口不可激活，键盘快捷键无效，只能用托盘。</div>
         </div>
       </div>
     </div>
@@ -347,6 +418,8 @@ function renderHeader(s) {
   $('t-thptext').textContent = hasTarget && p.targetMaxHp > 0
     ? `${p.targetHp} / ${p.targetMaxHp} (${Math.round(pct(p.targetHp, p.targetMaxHp))}%)`
     : '—';
+
+  if (activeTab === 'system') refreshSystem();
 }
 
 /* ---------------- party ---------------- */
@@ -624,6 +697,29 @@ if (hostBridge) {
   document.addEventListener('pointerdown', () => hostMsg('touch_start'), true);
   document.addEventListener('pointerup', () => hostMsg('touch_end'), true);
   document.addEventListener('pointercancel', () => hostMsg('touch_end'), true);
+}
+
+/* ---------------- 模式页签 ---------------- */
+const tabsEl = $('tabs');
+const tabViews = { combat: $('view-combat'), gear: $('view-gear'), system: $('view-system') };
+let activeTab = 'combat';
+
+tabsEl.querySelectorAll('.tab').forEach(btn => {
+  btn.onclick = () => {
+    activeTab = btn.dataset.tab;
+    tabsEl.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b === btn));
+    for (const k in tabViews) tabViews[k].classList.toggle('hidden', k !== activeTab);
+    if (activeTab === 'system') refreshSystem();
+  };
+});
+
+function refreshSystem() {
+  $('s-port').textContent = location.port || '—';
+  $('s-state').textContent = (ws && ws.readyState === 1) ? 'online' : 'offline';
+  $('s-guard').textContent = hostBridge
+    ? (guardOn ? 'ON（鼠标进不来）' : 'OFF（可用在副屏）')
+    : '不适用（浏览器里运行）';
+  $('s-mute').textContent = muted ? 'OFF' : 'ON';
 }
 
 connect();
