@@ -108,27 +108,31 @@ Host: 127.0.0.1:37990
       ]
     }
   ],
-  "hotbars": [
-    {
-      "hotbarId": 3,
-      "slots": [
-        {
-          "slotIndex": 0,
-          "isEmpty": false,
-          "kind": "Action",
-          "actionId": 24283,
-          "name": "Dosis III",
-          "iconId": 3282,
-          "cooldownTotal": 2.5,
-          "cooldownRemaining": 1.2,
-          "charges": 1,
-          "maxCharges": 1,
-          "isProc": false,
-          "isUsable": true
-        }
-      ]
-    }
-  ]
+  "grid": {
+    "rows": 8,
+    "cols": 5,
+    "rowTargeting": false,
+    "cells": [
+      {
+        "row": 0,
+        "col": 0,
+        "bound": true,
+        "binding": { "hotbarId": 2, "slotIndex": 6 },
+        "rowEntityId": 268435457,
+        "isEmpty": false,
+        "kind": "Action",
+        "actionId": 24283,
+        "name": "Eukrasian Diagnosis",
+        "iconId": 3282,
+        "cooldownTotal": 0,
+        "cooldownRemaining": 0,
+        "charges": 1,
+        "maxCharges": 1,
+        "isProc": false,
+        "isUsable": true
+      }
+    ]
+  }
 }
 ```
 
@@ -178,28 +182,34 @@ Host: 127.0.0.1:37990
 | `stacks` | int | 层数，`0` 表示不显示 |
 | `isDebuff` | bool | 决定红色描边 |
 
-#### 字段表：`hotbars[]`
+#### 字段表：`grid`
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
-| `hotbarId` | int | **0 基**热键栏索引：`0` = 游戏内"热键栏 1"，`3` = "热键栏 4"。协议统一用 0 基，UI 文案用 1 基，避免歧义 |
-| `slots[]` | array | 固定 **12** 项（游戏热键栏固定 12 格），前端按 `slotIndex` 定位，不按数组下标 |
+| `rows` | int | 固定 **8**（队伍位 0–7） |
+| `cols` | int | 固定 **5** |
+| `rowTargeting` | bool | 当前是否开启「点格子先选中本行队友」（见设计文档 §4.3.3），全局开关 |
+| `cells[]` | array | 扁平的 40 项，**必须用 `row`/`col` 定位，不得依赖数组顺序**；未绑定格子也占位出现（`bound:false`） |
 
-#### 字段表：`slots[]`
+#### 字段表：`cells[]`
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
-| `slotIndex` | int | `0`–`11` |
-| `isEmpty` | bool | 空槽，前端画虚线框且不可点 |
+| `row` | int | `0`–`7`，对应队伍位 |
+| `col` | int | `0`–`4` |
+| `bound` | bool | `false` = 未绑定，前端画 `UNBOUND` 且不可点 |
+| `binding` | object? | `{ hotbarId: 0–9, slotIndex: 0–11 }`，**0 基**（`hotbarId=2` 即游戏内"热键栏 3"） |
+| `rowEntityId` | uint32 | 本行队友的 `EntityId`；`rowTargeting` 开启时点击会先选中它；`0` = 该行无队友 |
+| `isEmpty` | bool | 绑定到的槽位为空（与 `bound` 不同：`bound:true, isEmpty:true` 表示"绑了但那个格子是空的"） |
 | `kind` | enum | `Action` \| `Macro` \| `Item` \| `GeneralAction` \| `GearSet` \| `Emote` \| `Mount` \| `Other` |
-| `actionId` | uint32? | 仅 `Action` 有值，且为**已调整（Adjusted）**后的 ID，即连击阶段对应的那个 |
-| `name` | string | 显示名（本地化），可用于 tooltip |
+| `actionId` | uint32? | 仅 `Action` 有值，且为引擎已调整后的 ID（连击阶段对应的那个） |
+| `name` | string | 显示名（本地化），tooltip 用 |
 | `iconId` | uint32 | 图标 ID |
 | `cooldownTotal` | number | 总冷却秒；无冷却为 `0` |
-| `cooldownRemaining` | number | 剩余秒，一位小数；无冷却为 `0` |
+| `cooldownRemaining` | number | 剩余秒，一位小数 |
 | `charges` | int | 当前充能数 |
-| `maxCharges` | int | 最大充能数（`1` 表示不是充能技能） |
-| `isProc` | bool | 连击/触发高亮 |
+| `maxCharges` | int | 最大充能数（`1` = 非充能技能） |
+| `isProc` | bool | 连击/触发高亮（来自 `IsActionHighlighted`） |
 | `isUsable` | bool | 当前是否可用（MP/距离/条件）；仅用于视觉，不阻断点击 |
 
 ### 4.2 `ack`（指令回执）
@@ -219,12 +229,14 @@ Host: 127.0.0.1:37990
 ### 4.3 `hello` / `version_mismatch` / `pong`
 
 ```json
-{ "v": 1, "type": "hello", "serverVersion": "0.1.0", "apiLevel": 14, "inGame": true, "hotbars": [3,4,5] }
+{ "v": 1, "type": "hello", "serverVersion": "0.1.0", "apiLevel": 15, "inGame": true,
+  "grid": { "rows": 8, "cols": 5, "bound": 18, "rowTargeting": false } }
 { "v": 1, "type": "version_mismatch", "serverVersion": 2, "clientVersion": 1 }
 { "v": 1, "type": "pong", "timestamp": 1765352520020 }
 ```
 
-- 连接建立后服务端**立即**发 `hello`，前端据此知道插件是否在游戏内、镜像了哪些热键栏；
+- 连接建立后服务端**立即**发 `hello`，前端据此知道插件是否在游戏内、网格尺寸、已绑定多少格、`rowTargeting` 状态；
+- 前端按 `grid.rows × grid.cols` 建格子，**不硬编码 8×5**（虽然当前固定，但保留弹性）；
 - `inGame == false`（登录界面）时服务端不发 `state_snapshot`，前端展示 `WAITING FOR LOGIN`；
 - 前端每 10s 发 `ping`，服务端回 `pong`；连续 3 次无 `pong` 视为断线并主动重连（应对"TCP 半开"）。
 
@@ -234,25 +246,48 @@ Host: 127.0.0.1:37990
 
 ```json
 { "v": 1, "type": "target_member", "entityId": 268435457, "id": 41 }
-{ "v": 1, "type": "trigger_hotbar_slot", "hotbarId": 3, "slotIndex": 0, "id": 42 }
-{ "v": 1, "type": "clear_target", "id": 43 }
-{ "v": 1, "type": "target_focus", "id": 44 }
-{ "v": 1, "type": "ping", "id": 45 }
+{ "v": 1, "type": "trigger_cell", "row": 0, "col": 0, "id": 42 }
+{ "v": 1, "type": "trigger_hotbar_slot", "hotbarId": 2, "slotIndex": 6, "id": 43 }
+{ "v": 1, "type": "set_binding", "row": 0, "col": 0, "hotbarId": 2, "slotIndex": 6, "id": 44 }
+{ "v": 1, "type": "clear_binding", "row": 0, "col": 0, "id": 45 }
+{ "v": 1, "type": "set_row_targeting", "enabled": true, "id": 46 }
+{ "v": 1, "type": "clear_target", "id": 47 }
+{ "v": 1, "type": "target_focus", "id": 48 }
+{ "v": 1, "type": "ping", "id": 49 }
 ```
 
 | 类型 | 必填 | 校验规则 | 失败 reason |
 | :--- | :--- | :--- | :--- |
 | `target_member` | `entityId > 0` | 实体存在于 `IObjectTable` 且为队友或可选中对象 | `not_found` |
-| `trigger_hotbar_slot` | `hotbarId ∈ [0,9]`、`slotIndex ∈ [0,11]` | 槽位非空 | `bad_params` / `not_found` |
+| `trigger_cell` | `row ∈ [0,7]`、`col ∈ [0,4]` | 该格已绑定且槽位非空；`rowTargeting` 开启时该行必须有队友 | `unbound` / `not_found` / `target_missing` |
+| `trigger_hotbar_slot` | `hotbarId ∈ [0,9]`、`slotIndex ∈ [0,11]` | 槽位非空（低级接口，调试/进阶用） | `bad_params` / `not_found` |
+| `set_binding` | 同上 + 合法坐标 | 只能写已存在格子的绑定 | `bad_params` |
+| `clear_binding` | `row`/`col` | — | `bad_params` |
+| `set_row_targeting` | `enabled` | — | — |
 | `clear_target` | — | 无 | — |
 | `target_focus` | — | 需要有当前目标 | `not_found` |
 | `ping` | — | 无 | — |
 
+**`trigger_cell` 的服务端流程**（前端不参与解析绑定）：
+
+```
+1. 查绑定表 (row,col) → 无绑定 ⇒ ack{unbound}
+2. rowTargeting 开启 且 binding 的 targetMode 允许 ⇒
+     查该行 rowEntityId → 目标存在 ⇒ Target = 该对象
+     目标不存在 ⇒ ack{target_missing}，整条指令中止（不降级为"打当前目标"）
+3. 解析槽位快照 → 空槽 ⇒ ack{not_found}
+4. ExecuteSlotById(hotbarId, slotIndex) → ack{ok}
+```
+
+`set_binding` / `clear_binding` / `set_row_targeting` 只写插件配置，**不触碰游戏状态**，因此可在任意线程处理；配置变更后立刻广播一次 `state_snapshot` 让前端重绘。
+
 ### 去抖规则（服务端强制）
 
-- 同一 `(hotbarId, slotIndex)` 在 **120ms** 内的重复指令只执行第一条，后续回 `{ok:false, reason:"debounced"}`；
+- 同一 `(row, col)` 的 `trigger_cell` 在 **120ms** 内只执行第一条，后续回 `{ok:false, reason:"debounced"}`；
+- **跨格去重**：两个不同格子若解析到同一 `(hotbarId, slotIndex)`，共享同一个 120ms 窗口（防止"两格绑同一个技能"时连点双发）；
 - 同一 `entityId` 的 `target_member` 在 **80ms** 内重复只执行一次；
-- 限流：单连接每秒超过 **30** 条指令时，丢弃超出的部分并回 `{ok:false, reason:"rate_limited"}`（正常人手速远低于此）。
+- 限流：单连接每秒超过 **30** 条指令时，丢弃超出的部分并回 `{ok:false, reason:"rate_limited"}`（正常人手速远低于此）；
+- `set_binding` 类配置指令不计入限流（配置页可能连续点选）。
 
 ---
 
@@ -263,22 +298,22 @@ Host: 127.0.0.1:37990
  │  连接 ws://…/ws             │
  │────────────────────────────>│
  │                             │ 校验协议版本
- │<────────────────────────────│ hello {apiLevel, inGame, hotbars}
+ │<────────────────────────────│ hello {apiLevel, inGame, grid{rows,cols,bound}}
  │                             │
  │                             │ 进入游戏后，每 50ms 采样
  │<────────────────────────────│ state_snapshot(seq=1)
  │<────────────────────────────│ state_snapshot(seq=2)
  │                             │
  │  用户点击队友 B              │
- │────────────────────────────>│ trigger… 实为 target_member
+ │────────────────────────────>│ target_member
  │                             │ → RunOnFrameworkThread → Target = B
  │<────────────────────────────│ ack {id:41, ok:true}
  │<────────────────────────────│ state_snapshot(seq=3)  // targetEntityId 变为 B
  │                             │
- │  用户连点同一技能格 3 次      │
- │────────────────────────────>│ trigger_hotbar_slot
- │────────────────────────────>│ trigger_hotbar_slot   ← 120ms 内
- │────────────────────────────>│ trigger_hotbar_slot
+ │  用户连点 (row=2,col=0) 3 次      │
+ │────────────────────────────>│ trigger_cell
+ │────────────────────────────>│ trigger_cell   ← 120ms 内
+ │────────────────────────────>│ trigger_cell
  │<────────────────────────────│ ack {ok:true}
  │<────────────────────────────│ ack {ok:false, reason:"debounced"}
  │<────────────────────────────│ ack {ok:false, reason:"debounced"}

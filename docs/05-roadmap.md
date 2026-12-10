@@ -48,31 +48,34 @@
 
 ---
 
-## M2 · 热键栏镜像与图标服务
+## M2 · 8×5 绑定网格与图标服务
 
-**目标**：右上舱变成"游戏热键栏的镜子"，包括真实 CD 与充能。
+**目标**：右上舱变成 8 行 × 5 列的可绑定网格，每格显示绑定槽位的真实图标 / CD / 充能 / Proc。
 
 | 任务 | 产出 |
 | :--- | :--- |
-| 2.1 `HotbarCollector`（`unsafe`） | 指定热键栏 12 格 × N 条的槽位快照 |
-| 2.2 图标 ID 解析 | Action / Macro / Item / GearSet / GeneralAction 各自取图标 |
-| 2.3 `GetAdjustedActionId` 接入 | 连击阶段图标正确 |
-| 2.4 冷却与充能 | `cooldownTotal/Remaining`、`charges/maxCharges` |
-| 2.5 `IconExporter` | `GET /api/icon/{id}.png` + 磁盘缓存 + ETag |
-| 2.6 `trigger_hotbar_slot` | 通过热键栏模块触发（兼容宏/换装/物品） |
-| 2.7 调试页扩展 | 渲染 15 格网格，验证图标与 CD |
+| 2.1 `GridCollector`（`unsafe`） | 解析 40 条 `(row,col) → (hotbarId, slotIndex)` 绑定，产出槽位快照 |
+| 2.2 绑定持久化 | `Configuration.GridBindings` + `RowTargeting`，重启不丢 |
+| 2.3 图标 ID 解析 | 直接用 `HotbarSlot.IconId`（Action/Macro/Item/GearSet 全覆盖） |
+| 2.4 冷却与充能 | `GetSlotActionCooldownPercentage` / `GetRecastGroupDetail` / `GetApparentIconRecastCharges` |
+| 2.5 Proc | `IsActionHighlighted` |
+| 2.6 `IconExporter` | `GET /api/icon/{id}.png` + 磁盘缓存 + ETag |
+| 2.7 `trigger_cell` / `set_binding` | 服务端解析绑定并执行；配置页可改绑定 |
+| 2.8 绑定编辑器 UI | `SETTINGS` 页点格子 → 10×12 选择器 |
+| 2.9 调试页扩展 | 渲染 8×5 网格，验证绑定解析与 CD |
 
 **验收标准**
 
-- [ ] 副屏（或浏览器）上的 15 个图标与游戏内 Hotbar 4 的对应格子**完全一致**（含图标、空槽位置）；
-- [ ] 在游戏里切换职业（换装套装）→ 3 帧内（≤ 150ms）副屏图标全部刷新；
+- [ ] 40 格全部能独立绑定，任一格绑到「热键栏 3 第 7 格」后显示的就是该格的图标（空槽显示虚线框）；
+- [ ] 在游戏里切换职业（换装套装）→ 3 帧内（≤ 150ms）全部格子图标刷新；
 - [ ] 释放技能后 CD 扇形遮罩与倒计时与游戏内数值**差值 ≤ 0.1s**；
-- [ ] 充能技能（如冲刺类）显示层数并正确递减；
-- [ ] 连击第二段时该格图标切换为第二段图标；
+- [ ] 充能技能显示层数并正确递减；连击第二段时该格图标切换；
 - [ ] 点击格子能成功释放，且**宏槽位、换装套装槽位**同样生效；
+- [ ] 两个格子绑同一个槽位时，连点不会双发（跨格去重生效）；
+- [ ] 改绑定后立即生效，重启后绑定仍在；
 - [ ] 第二次启动时图标全部命中缓存，无重复解包。
 
-**预估**：4–6 天　**风险**：`ActionManager` 冷却接口签名（中高）、readback 不可用（中，有 §4.5 降级路径）
+**预估**：4–6 天　**风险**：低（接口已全部核实，见 [07](07-m0-findings.md)）
 
 ---
 

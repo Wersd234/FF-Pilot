@@ -14,7 +14,7 @@
 | 外壳 | **WinForms + WebView2** | `CreateParams`/`WndProc` 对 HWND 控制最直接，WPF 多一层窗口嵌套更难防夺焦 | Electron（包体大、内部窗口同样会抢焦，且无 Win32 兜底便利） |
 | 前端 | **Vite + TypeScript（原生 DOM）** | 20Hz 局部更新场景，框架虚拟 DOM 反而是负担；无构建期依赖风险 | React/Vue（对"每帧只改 style.width"这类场景无收益） |
 
-**关键决策**：前端**不使用前端框架**，用一组极薄的渲染函数 + 手工 DOM 引用缓存（每个卡片、每个格子各自持有 `el` 引用）。理由是 20Hz × 8 人 × 15 格 = 约 200 个数值/帧的更新量，直接改属性是最省且最容易做性能预算的。
+**关键决策**：前端**不使用前端框架**，用一组极薄的渲染函数 + 手工 DOM 引用缓存（每个卡片、每个格子各自持有 `el` 引用）。理由是 20Hz × (8 行队友 + 40 格) ≈ 300 个数值/帧的更新量，直接改属性是最省且最容易做性能预算的。
 
 ---
 
@@ -54,11 +54,11 @@ FF-Pilot/
 │   ├── CockpitBridge.csproj           # Dalamud.NET.Sdk
 │   ├── CockpitBridge.json             # 插件清单（Author/Name/Punchline/RepoUrl/ApplicableVersion）
 │   ├── Plugin.cs                      # IDalamudPlugin 入口、服务注入、生命周期
-│   ├── Configuration.cs               # IPluginConfiguration：端口、镜像热键栏、推送频率、开关
+│   ├── Configuration.cs               # IPluginConfiguration：端口、40 格绑定表、RowTargeting、推送频率
 │   ├── Collectors/
 │   │   ├── PartyCollector.cs
-│   │   ├── HotbarCollector.cs
-│   │   └── SelfCollector.cs           # 自身/目标/焦点/LB
+│   │   ├── GridCollector.cs            # 解析 8×5 绑定 → 槽位快照
+│   │   └── SelfCollector.cs            # 自身/目标/焦点/LB
 │   ├── Executors/
 │   │   └── GameActionExecutor.cs      # 主线程执行 + 指令校验 + 去抖
 │   ├── Server/
@@ -149,7 +149,14 @@ FF-Pilot/
 - 职业简称、等级、`Target` / `FocusTarget` 的 `EntityId`；
 - 极限技：读取 `PartyList` 之外的 LB 槽（`ActionManager` 或 UI 数据）。⚠ 若取不到数值，退化方案：只显示"可用 / 不可用"，由 LB 热键栏槽位的 `isUsable` 决定。
 
-**`HotbarCollector`（unsafe）** — 签名已按本机 CS 7.58.1 核实
+**`GridCollector`（unsafe）** — 签名已按本机 CS 7.58.1 核实
+
+职责分两步：**先解绑定，再取槽位**。
+
+1. **解绑定**：遍历配置里的 40 条 `(row, col) → (hotbarId, slotIndex)` 记录，未绑定的格子直接产出 `bound:false`；
+2. **取槽位**：对已绑定的坐标读 `RaptureHotbarModule`，产出完整槽位快照。
+
+槽位读取要点：
 
 - `RaptureHotbarModule.Instance()` → `StandardHotbars`（`Span<Hotbar>`），索引 `0..9` 对应游戏热键栏 1–10；
 - 每个槽位读 `HotbarSlot` 的**公开字段**：`CommandType`（`HotbarSlotType` 枚举）、`CommandId`、`IconId`、`ApparentActionId`、`UsesGeneralDragDropType`；
@@ -185,6 +192,7 @@ private async Task HandleCommand(CockpitCommand cmd)
             case "target_member":     return TargetObject(cmd.EntityId);
             case "clear_target":      targetManager.Target = null; return true;
             case "target_focus":      targetManager.FocusTarget = targetManager.Target; return true;
+            case "trigger_cell":        return TriggerCell(cmd.Row, cmd.Col);
             case "trigger_hotbar_slot": return TriggerHotbarSlot(cmd.HotbarId, cmd.SlotIndex);
             default: return false;
         }
@@ -275,7 +283,7 @@ class SlotView {
 
 | 项 | 位置 | 说明 |
 | :--- | :--- | :--- |
-| 插件配置 | `%APPDATA%\XIVLauncher\pluginConfigs\CockpitBridge\…` | 端口、镜像热键栏（默认 4/5/6）、推送频率、在线图标回退开关 |
+| 插件配置 | `%APPDATA%\XIVLauncherCN\pluginConfigs\CockpitBridge\…`（CN 启动器） | 端口、**40 格绑定表 `GridBindings`**、`RowTargeting` 开关、推送频率、在线图标回退开关 |
 | 运行期端口 | 插件配置目录 `port.txt` | 外壳与前端读取 |
 | 图标缓存 | `%TEMP%\MS-HUD\icons` | 可安全删除，自动重建 |
 | 前端日志 | 外壳 `--debug` 时开 DevTools | 生产环境不落盘 |
@@ -290,7 +298,7 @@ class SlotView {
 | 指标 | 预算 | 备注 |
 | :--- | :--- | :--- |
 | 插件主线程占用 | ≤ 0.3 ms / 帧 | 20Hz 采样，非每帧 |
-| 快照体积 | ≤ 25 KB / 帧（战斗中） | 8 人 + 3 条热键栏 |
+| 快照体积 | ≤ 25 KB / 帧（战斗中） | 8 人 + 40 格（未绑定格子只发 `bound:false`，体积很小） |
 | 带宽 | ≤ 30 KB/s | 回环，无实际成本，但影响序列化 CPU |
 | 外壳 CPU | ≤ 3%（空闲）/ ≤ 10%（交互） | 含 WebView2 |
 | 内存 | 插件 ≤ 80 MB，外壳 ≤ 250 MB | WebView2 占大头 |
