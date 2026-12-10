@@ -166,6 +166,28 @@
   }
   #logdrawer.show { display:block; }
 
+  /* ---------- telemetry ---------- */
+  .tele { display:flex; flex-direction:column; gap:10px; padding:8px; overflow:hidden; }
+  .tele-block { border:1px solid var(--line); background:#0a1216; padding:8px 10px; }
+  .tele-label { font-size:10px; letter-spacing:.18em; color:#6d868c; margin-bottom:6px; }
+  .tele-row { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  .tele-name { font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tele-bar {
+    position:relative; height:18px; background:#0d161a; border:1px solid #17262c; margin-top:4px;
+    display:flex; align-items:center;
+  }
+  .tele-bar > i { position:absolute; inset:0 auto 0 0; }
+  .tele-bar.hp > i { background:linear-gradient(90deg,#1d7a4d,#43ff9b); }
+  .tele-bar.mp > i { background:linear-gradient(90deg,#1d4d7a,#4aa8ff); }
+  .tele-bar.en > i { background:linear-gradient(90deg,#7a1d24,#ff3b47); }
+  .tele-bar > span {
+    position:relative; z-index:1; padding:0 8px; font-size:11px; font-variant-numeric:tabular-nums;
+    text-shadow:0 0 3px #000;
+  }
+  .tele-target { font-size:15px; color:#ffb648; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tele-hint { font-size:12px; line-height:1.9; color:#8fb3b9; }
+  .tele-hint b { color:#cfe3e6; font-weight:400; }
+
   /* ---------- picker ---------- */
   #picker { position:fixed; inset:0; background:rgba(0,0,0,.8); display:none; align-items:center; justify-content:center; z-index:30; }
   #picker.show { display:flex; }
@@ -188,6 +210,7 @@
   <span class="kv" id="h-status">connecting…</span>
   <span class="spacer"></span>
   <button id="btn-guard" style="display:none" title="锁定：光标进不来副屏；自由：光标可以用在副屏上">光标锁定: ON</button>
+  <button id="btn-mute" title="音效开关">♪</button>
   <button id="btn-clear">CLEAR TGT</button>
   <button id="btn-focus">FOCUS</button>
   <button id="btn-log">LOG</button>
@@ -212,13 +235,34 @@
     <div id="grid-wrap"><div id="grid"></div></div>
   </section>
 
-  <!-- 右舱：预留（M4 决定放什么） -->
+  <!-- 右舱：遥测 -->
   <section class="panel">
-    <div class="panel-head">Telemetry <span class="muted">预留</span></div>
-    <div class="panel-body" style="display:flex;align-items:center;justify-content:center">
-      <div style="text-align:center;color:#2c4046;font-size:12px;line-height:2">
-        <div style="letter-spacing:.3em">RESERVED</div>
-        <div>中舱内容待定（极限技 / 目标 / 模式页签）</div>
+    <div class="panel-head">Telemetry</div>
+    <div class="panel-body tele">
+      <div class="tele-block">
+        <div class="tele-label">自身</div>
+        <div class="tele-row">
+          <span class="job" id="t-job">—</span>
+          <span class="tele-name" id="t-name">—</span>
+        </div>
+        <div class="tele-bar hp"><i id="t-hpbar" style="width:0%"></i><span id="t-hptext">0 / 0</span></div>
+        <div class="tele-bar mp"><i id="t-mpbar" style="width:0%"></i><span id="t-mptext">0 / 0</span></div>
+      </div>
+
+      <div class="tele-block">
+        <div class="tele-label">当前目标</div>
+        <div class="tele-target" id="t-tname">—</div>
+        <div class="tele-bar en"><i id="t-thpbar" style="width:0%"></i><span id="t-thptext">—</span></div>
+      </div>
+
+      <div class="tele-block">
+        <div class="tele-label">操作</div>
+        <div class="tele-hint">
+          <div><b>左舱行</b> → 选中该队友</div>
+          <div><b>右舱格</b> → 触发绑定的热键</div>
+          <div><b>编辑绑定</b> → 点格子选热键栏</div>
+          <div><b>光标锁定</b> → 关掉后鼠标可进本屏</div>
+        </div>
       </div>
     </div>
   </section>
@@ -269,7 +313,7 @@ function connect() {
       setRowTargetingUI(msg.grid.rowTargeting);
     } else if (msg.type === 'ack') {
       log(`ack #${msg.id} ok=${msg.ok}${msg.reason ? ' reason=' + msg.reason : ''}`);
-      if (!msg.ok) flashDeny();
+      if (!msg.ok) { sfxDeny(); flashDeny(); }
     }
   };
 }
@@ -287,6 +331,22 @@ function renderHeader(s) {
   $('h-mp').textContent = `${p.currentMp}/${p.maxMp}`;
   $('h-tgt').textContent = p.targetEntityId || '—';
   $('h-focus').textContent = p.focusEntityId || '—';
+
+  // 中舱：自身 + 目标
+  $('t-job').textContent = p.jobAbbr || '—';
+  $('t-job').className = `job ${p.role || 'UNKNOWN'}`;
+  $('t-name').textContent = p.name || '—';
+  $('t-hpbar').style.width = pct(p.currentHp, p.maxHp) + '%';
+  $('t-hptext').textContent = `${p.currentHp} / ${p.maxHp}`;
+  $('t-mpbar').style.width = pct(p.currentMp, p.maxMp) + '%';
+  $('t-mptext').textContent = p.maxMp > 0 ? `${p.currentMp} / ${p.maxMp}` : '无 MP';
+
+  const hasTarget = p.targetEntityId && p.targetEntityId !== 0;
+  $('t-tname').textContent = hasTarget ? (p.targetName || `#${p.targetEntityId}`) : '— 无目标 —';
+  $('t-thpbar').style.width = hasTarget ? pct(p.targetHp, p.targetMaxHp) + '%' : '0%';
+  $('t-thptext').textContent = hasTarget && p.targetMaxHp > 0
+    ? `${p.targetHp} / ${p.targetMaxHp} (${Math.round(pct(p.targetHp, p.targetMaxHp))}%)`
+    : '—';
 }
 
 /* ---------------- party ---------------- */
@@ -332,7 +392,10 @@ function renderParty(s) {
   }).join('');
 
   partyEl.querySelectorAll('.ally').forEach(el => {
-    el.onclick = () => send({ type: 'target_member', entityId: Number(el.dataset.id) });
+    el.onclick = () => {
+      sfxTap();
+      send({ type: 'target_member', entityId: Number(el.dataset.id) });
+    };
   });
 }
 
@@ -444,6 +507,7 @@ function kindTag(k) {
 
 function onCellClick(row, col) {
   if (editMode) { openPicker(row, col); return; }
+  sfxTap();
   send({ type: 'trigger_cell', row, col });
 }
 
@@ -496,6 +560,42 @@ function setRowTargetingUI(on) {
   b.textContent = `行指向: ${on ? 'ON' : 'OFF'}`;
   b.classList.toggle('on', on);
 }
+
+/* ---------------- 音效（Web Audio 合成，不加载文件） ---------------- */
+let audioCtx = null;
+let muted = false;
+
+function ensureAudio() {
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioCtx = null; }
+  }
+  return audioCtx;
+}
+
+function tone(freq, durationMs, type, volume) {
+  if (muted) return;
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type || 'square';
+  osc.frequency.value = freq;
+  gain.gain.value = volume || 0.035;
+  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + durationMs / 1000);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + durationMs / 1000 + 0.01);
+}
+
+const sfxTap = () => tone(880, 45, 'square', 0.03);
+const sfxDeny = () => { tone(220, 80, 'sawtooth', 0.05); setTimeout(() => tone(140, 100, 'sawtooth', 0.045), 70); };
+
+$('btn-mute').onclick = (e) => {
+  muted = !muted;
+  e.target.textContent = muted ? '🔇' : '♪';
+  e.target.style.color = muted ? '#6d868c' : '';
+};
 
 /* ---------------- host bridge（外壳里才存在） ---------------- */
 const hostBridge = (window.chrome && window.chrome.webview) ? window.chrome.webview : null;

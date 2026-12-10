@@ -1,4 +1,5 @@
 using CockpitBridge.Dto;
+using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 
 namespace CockpitBridge.Collectors;
@@ -64,7 +65,31 @@ public sealed class SelfCollector
             player.IsDead = local.IsDead;
         }
 
-        player.TargetEntityId = (uint)(this.targetManager.Target?.EntityId ?? 0);
+        var target = this.targetManager.Target;
+        player.TargetEntityId = (uint)(target?.EntityId ?? 0);
+        if (target is not null)
+        {
+            try
+            {
+                player.TargetName = target.Name.TextValue;
+                if (target is ICharacter character)
+                {
+                    player.TargetHp = character.CurrentHp;
+                    player.TargetMaxHp = character.MaxHp;
+                }
+            }
+            catch
+            {
+                // 目标刚好在消散时可能读不到名字，忽略
+            }
+        }
+        else
+        {
+            player.TargetName = string.Empty;
+            player.TargetHp = 0;
+            player.TargetMaxHp = 0;
+        }
+
         player.FocusEntityId = (uint)(this.targetManager.FocusTarget?.EntityId ?? 0);
     }
 }

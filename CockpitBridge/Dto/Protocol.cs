@@ -96,6 +96,12 @@ public sealed class PlayerDto
 
     public uint TargetEntityId { get; set; }
 
+    public string TargetName { get; set; } = string.Empty;
+
+    public uint TargetHp { get; set; }
+
+    public uint TargetMaxHp { get; set; }
+
     public uint FocusEntityId { get; set; }
 }
 
