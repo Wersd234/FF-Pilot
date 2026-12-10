@@ -122,6 +122,7 @@ public sealed class PartyCollector
 
                 uint iconId = 0;
                 string name = string.Empty;
+                var canDispel = false;
                 try
                 {
                     var row = sheet?.GetRow(st.StatusId);
@@ -129,6 +130,7 @@ public sealed class PartyCollector
                     {
                         iconId = r.Icon;
                         name = r.Name.ToString();
+                        canDispel = r.CanDispel;
                     }
                 }
                 catch (Exception ex)
@@ -144,6 +146,7 @@ public sealed class PartyCollector
                     Remaining = st.RemainingTime,
                     Stacks = st.Param,
                     IsDebuff = false, // Status 表没有直接的 debuff 标记，M4 再按 StatusCategory 判定
+                    CanDispel = canDispel,
                 });
             }
         }

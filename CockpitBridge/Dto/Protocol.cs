@@ -82,6 +82,9 @@ public sealed class TargetInfoDto
 
     /// <summary>只包含 SourceId == 本地玩家 的状态（自己的 DOT/团辅）。</summary>
     public List<StatusDto> OwnStatuses { get; set; } = new();
+
+    /// <summary>目标身上的全部状态（UI 用来点亮团减灯）。</summary>
+    public List<StatusDto> Statuses { get; set; } = new();
 }
 
 public sealed class GridDto
@@ -217,6 +220,9 @@ public sealed class StatusDto
     public int Stacks { get; set; }
 
     public bool IsDebuff { get; set; }
+
+    /// <summary>是否可被康复类技能驱散（Status 表的 CanDispel）。</summary>
+    public bool CanDispel { get; set; }
 }
 
 /// <summary>ack 回执。前端用它做 200ms 红色闪边。</summary>

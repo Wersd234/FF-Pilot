@@ -108,8 +108,9 @@
   @keyframes lowhp { 0%,100% { opacity:1; } 50% { opacity:.5; } }
   .ally .hpbar > b { position:absolute; inset:0 auto 0 0; background:rgba(255,182,72,.5); }
   .ally .row3 { display:flex; align-items:center; gap:6px; height:20px; min-width:0; }
-  .ally .mpbar { position:relative; width:48px; height:3px; background:#101a1e; flex:none; }
+  .ally .mpbar { position:relative; width:96px; height:5px; background:#101a1e; flex:none; }
   .ally .mpbar > i { position:absolute; inset:0 auto 0 0; background:#4aa8ff; }
+  .ally .mpnum { font-size:10px; color:#4aa8ff; font-variant-numeric:tabular-nums; flex:none; }
   .ally .buffs { display:flex; gap:3px; overflow:hidden; }
   .ally .buff {
     display:flex; align-items:center; gap:2px; height:20px; flex:none; overflow:hidden;
@@ -212,6 +213,21 @@
   .radar { display:flex; flex-direction:column; gap:8px; flex:0 0 auto; }
   .radar-tot { font-size:11px; color:#7f9aa1; margin-top:4px; }
   .radar-tot b { color:#ffb648; font-weight:400; }
+
+  .radar-meta { display:flex; align-items:center; gap:8px; margin-top:5px; font-size:11px; }
+  .dotline { color:#ffb648; font-variant-numeric:tabular-nums; }
+  .dotline.urgent { color:#ff5b47; }
+  .mits { margin-left:auto; display:flex; gap:4px; }
+  .mit { padding:0 5px; height:16px; line-height:15px; border:1px solid #223a42; color:#3a4c52; font-size:10px; }
+  .mit.on { border-color:#ffb648; color:#ffb648; }
+
+  .reactor-extra { margin-top:auto; display:flex; flex-direction:column; gap:4px; border-top:1px solid #17262c; padding-top:6px; }
+  .rlights { display:flex; gap:5px; }
+  .rlight { flex:1; text-align:center; font-size:10px; padding:2px 0; border:1px solid #223a42; color:#3a4c52; }
+  .rlight.on { border-color:var(--gr); color:var(--gr); }
+  .rmeta { font-size:11px; color:#8fb3b9; display:flex; gap:12px; }
+  .rmeta b { color:#cfe3e6; font-weight:400; }
+  .rmeta .bad { color:var(--rd); }
   .radar-block { border:1px solid var(--line); background:#0a1216; padding:8px 10px; }
   .radar-block.focus { opacity:.92; }
   .radar-row { display:flex; align-items:baseline; gap:8px; }
@@ -341,6 +357,10 @@
         </div>
         <div class="radar-bar"><i id="r-thp" style="width:0%"></i></div>
         <div class="radar-tot" id="r-ttot"></div>
+        <div class="radar-meta">
+          <span class="dotline" id="r-dotline"></span>
+          <span class="mits" id="r-mits"></span>
+        </div>
 
         <div class="cast hidden" id="r-tcast">
           <div class="cast-row">
@@ -375,6 +395,11 @@
         <div class="reactor">
           <div class="reactor-head">CORE REACTOR <b id="reactor-job"></b></div>
           <div id="reactor" class="reactor-body"></div>
+          <div class="reactor-extra">
+            <div class="rlights" id="r-lights"></div>
+            <div class="rmeta" id="r-cohealer"></div>
+            <div class="rmeta" id="r-counters"></div>
+          </div>
         </div>
         <div class="globals" id="globals"></div>
       </div>
@@ -421,7 +446,7 @@ function connect() {
   ws.onerror = () => log('WS error');
   ws.onmessage = (e) => {
     let msg; try { msg = JSON.parse(e.data); } catch { return; }
-    if (msg.type === 'state_snapshot') { renderHeader(msg); renderParty(msg); renderGrid(msg.grid); renderRadar(msg); renderGlobals(msg.globals); renderGauge(msg.gauge); }
+    if (msg.type === 'state_snapshot') { renderHeader(msg); renderParty(msg); renderGrid(msg.grid); renderRadar(msg); renderGlobals(msg.globals); renderGauge(msg.gauge); renderReactorExtra(msg); }
     else if (msg.type === 'hello') {
       log(`hello: apiLevel=${msg.apiLevel} inGame=${msg.inGame} grid=${msg.grid.rows}x${msg.grid.cols} bound=${msg.grid.bound}`);
       setRowTargetingUI(msg.grid.rowTargeting);
@@ -443,7 +468,7 @@ function renderHeader(s) {
   $('h-job').textContent = `${p.jobAbbr} ${p.role} Lv${p.level}`;
   $('h-hp').textContent = `${p.currentHp}/${p.maxHp}`;
   $('h-mp').textContent = `${p.currentMp}/${p.maxMp}`;
-  $('h-tgt').textContent = p.targetEntityId || '—';
+  $('h-tgt').textContent = p.targetName ? p.targetName : (p.targetEntityId ? `#${p.targetEntityId}` : '—');
   $('h-focus').textContent = p.focusEntityId || '—';
 }
 
@@ -484,6 +509,7 @@ function renderParty(s) {
       <div class="hpbar ${band}"><i style="width:${hp}%"></i>${m.shieldPct ? `<b style="width:${Math.min(100, hp + m.shieldPct)}%"></b>` : ''}</div>
       <div class="row3">
         <span class="mpbar">${m.maxMp > 0 ? `<i style="width:${mp}%"></i>` : ''}</span>
+        <span class="mpnum">${m.maxMp > 0 ? `${m.mp}` : '—'}</span>
         <span class="buffs">${buffs}</span>
       </div>
     </div>`;
@@ -777,6 +803,25 @@ function applyTarget(t, prefix, withDots) {
   if (prefix === 'r-t') {
     const totEl = $('r-ttot');
     totEl.innerHTML = t.targetOfTargetName ? `目标的目标: <b>${esc(t.targetOfTargetName)}</b>` : '';
+
+    // 团减灯：雪仇 / 牵制 / 昏乱
+    const list = t.statuses || [];
+    $('r-mits').innerHTML = MIT_DEFS.map(def => {
+      const hit = list.find(x => x.id === def.id);
+      return `<span class="mit ${hit ? 'on' : ''}">${def.label}${hit ? ' ' + fmtShort(hit.remaining) : ''}</span>`;
+    }).join('');
+
+    // 自己的 DOT：取最快到期那条
+    const own = (t.ownStatuses || []).filter(x => x.remaining > 0);
+    const dotEl = $('r-dotline');
+    if (own.length === 0) {
+      dotEl.textContent = '';
+      dotEl.className = 'dotline';
+    } else {
+      const min = Math.min.apply(null, own.map(x => x.remaining));
+      dotEl.textContent = `DOT: ${min.toFixed(1)}s`;
+      dotEl.className = 'dotline' + (min <= 3 ? ' urgent' : '');
+    }
   }
 
   if (t.isCasting && t.castTotal > 0) {
@@ -803,6 +848,41 @@ function applyTarget(t, prefix, withDots) {
 function renderRadar(s) {
   applyTarget(s.target, 'r-t', true);
   applyTarget(s.focus, 'r-f', false);
+}
+
+/* ---------------- 反应炉附加：状态灯 / 搭档 / 计数 ---------------- */
+const MIT_DEFS = [
+  { id: 1193, label: '雪仇' },
+  { id: 1195, label: '牵制' },
+  { id: 1203, label: '昏乱' },
+];
+
+const SELF_BUFF_DEFS = [
+  { id: 167, label: '即刻' },
+  { id: 160, label: '防击退' },
+  { id: 1204, label: '醒梦' },
+];
+
+function renderReactorExtra(s) {
+  const selfId = s.player ? s.player.entityId : 0;
+  const self = (s.party || []).find(m => m.entityId === selfId) || (s.party || [])[0];
+  const statuses = (self && self.statuses) || [];
+
+  $('r-lights').innerHTML = SELF_BUFF_DEFS.map(def => {
+    const hit = statuses.find(x => x.id === def.id);
+    return `<span class="rlight ${hit ? 'on' : ''}">${def.label}${hit ? ' ' + fmtShort(hit.remaining) : ''}</span>`;
+  }).join('');
+
+  const co = (s.party || []).find(m => m.role === 'HEALER' && m.entityId !== selfId);
+  $('r-cohealer').innerHTML = co
+    ? `搭档 <b>${esc(co.jobAbbr)}</b> MP ${co.maxMp > 0 ? Math.round((co.mp / co.maxMp) * 100) : 0}%${co.isDead ? ' <span class="bad">DWN</span>' : ''}`
+    : '搭档 <b>—</b>（单人）';
+
+  const dead = (s.party || []).filter(m => m.isDead).length;
+  const dispel = (s.party || []).filter(m => (m.statuses || []).some(x => x.canDispel)).length;
+  $('r-counters').innerHTML =
+    `<span class="${dead > 0 ? 'bad' : ''}">倒地 <b>${dead}</b></span>` +
+    `<span class="${dispel > 0 ? 'bad' : ''}">可驱散 <b>${dispel}</b></span>`;
 }
 
 /* ---------------- 全局火控 ---------------- */

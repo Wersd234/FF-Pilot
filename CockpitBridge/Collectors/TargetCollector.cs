@@ -73,6 +73,7 @@ public sealed unsafe class TargetCollector
                 }
 
                 this.CollectOwnStatuses(battle, dto);
+                this.CollectAllStatuses(battle, dto);
             }
 
             // ToT：Character.TargetId 是字段，读出来再按 ObjectId 反查名字
@@ -108,6 +109,57 @@ public sealed unsafe class TargetCollector
         catch
         {
             return string.Empty;
+        }
+    }
+
+    /// <summary>目标身上的全部状态（最多 24 条），前端用它点亮雪仇/牵制/昏乱等团减灯。</summary>
+    private void CollectAllStatuses(IBattleChara battle, TargetInfoDto dto)
+    {
+        try
+        {
+            var statuses = battle.StatusList;
+            var sheet = this.GetStatusSheet();
+
+            for (var i = 0; i < statuses.Length && dto.Statuses.Count < 24; i++)
+            {
+                var status = statuses[i];
+                if (status is null || status.StatusId == 0)
+                {
+                    continue;
+                }
+
+                uint iconId = 0;
+                var name = string.Empty;
+                var canDispel = false;
+                try
+                {
+                    var row = sheet?.GetRow(status.StatusId);
+                    if (row is { } r)
+                    {
+                        iconId = r.Icon;
+                        name = r.Name.ToString();
+                        canDispel = r.CanDispel;
+                    }
+                }
+                catch
+                {
+                    // 忽略单条查询失败
+                }
+
+                dto.Statuses.Add(new StatusDto
+                {
+                    Id = status.StatusId,
+                    IconId = iconId,
+                    Name = name,
+                    Remaining = status.RemainingTime,
+                    Stacks = status.Param,
+                    CanDispel = canDispel,
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            this.log.Debug($"[MS-HUD] 目标状态列举失败: {ex.Message}");
         }
     }
 
