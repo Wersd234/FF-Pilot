@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CockpitBridge.Dto;
 using Dalamud.Game.ClientState.JobGauge.Enums;
 using Dalamud.Game.ClientState.JobGauge.Types;
@@ -20,6 +21,15 @@ public sealed class JobGaugeCollector
 
     private uint[] drawActionIds = Array.Empty<uint>();
     private bool drawResolved;
+    private readonly Dictionary<string, uint> cardIcons = new();
+
+    /// <summary>8 张卡在 Action 表里的国服名，用来反查原版卡面图标。</summary>
+    private static readonly string[] CardActionNames =
+    {
+        "太阳神之衡", "战争神之枪", "放浪神之箭",
+        "河流神之瓶", "建筑神之塔", "世界树之干",
+        "王冠之领主", "王冠之贵妇",
+    };
 
     public JobGaugeCollector(IJobGauges gauges, IPlayerState playerState, IDataManager dataManager, IPluginLog log)
     {
@@ -208,9 +218,58 @@ public sealed class JobGaugeCollector
         return this.drawActionIds;
     }
 
-    private static GaugePartDto CardSlot(string slot, CardType card)
+    /// <summary>扫一遍 Action 表，收集 8 张卡的图标（只跑一次）。</summary>
+    private void ResolveCardIcons()
     {
+        if (this.cardIcons.Count > 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var sheet = this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>();
+            if (sheet is null)
+            {
+                return;
+            }
+
+            for (uint id = 1; id <= 50000; id++)
+            {
+                var action = sheet.GetRow(id);
+                if (action.RowId == 0)
+                {
+                    continue;
+                }
+
+                var name = action.Name.ToString();
+                if (Array.IndexOf(CardActionNames, name) >= 0 && !this.cardIcons.ContainsKey(name))
+                {
+                    this.cardIcons[name] = action.Icon;
+                }
+            }
+
+            this.log.Information(
+                $"[MS-HUD] AST 卡面图标: {string.Join(", ", this.cardIcons.Select(kv => $"{kv.Key}={kv.Value}"))}");
+        }
+        catch (Exception ex)
+        {
+            this.log.Debug($"[MS-HUD] 卡面图标解析失败: {ex.Message}");
+        }
+    }
+
+    private GaugePartDto CardSlot(string slot, CardType card)
+    {
+        this.ResolveCardIcons();
+
         var (name, effect, tone) = CardInfo(card);
+        uint iconId = 0;
+        var actionName = CardActionName(card);
+        if (actionName.Length > 0)
+        {
+            this.cardIcons.TryGetValue(actionName, out iconId);
+        }
+
         return new GaugePartDto
         {
             Label = slot,
@@ -218,9 +277,24 @@ public sealed class JobGaugeCollector
             Text = name.Length > 0 ? name : "已发",
             Effect = effect,
             Tone = tone,
+            IconId = iconId,
             Active = name.Length > 0,
         };
     }
+
+    /// <summary>CardType → Action 表里的国服名，用于反查原版卡面图标。</summary>
+    private static string CardActionName(CardType card) => card switch
+    {
+        CardType.Balance => "太阳神之衡",
+        CardType.Spear => "战争神之枪",
+        CardType.Arrow => "放浪神之箭",
+        CardType.Ewer => "河流神之瓶",
+        CardType.Spire => "建筑神之塔",
+        CardType.Bole => "世界树之干",
+        CardType.Lord => "王冠之领主",
+        CardType.Lady => "王冠之贵妇",
+        _ => string.Empty,
+    };
 
     /// <summary>国服卡名 + 实战效果 + 配色，对应出卡 I/II/III 与小奥秘。</summary>
     private static (string Name, string Effect, string Tone) CardInfo(CardType card) => card switch
