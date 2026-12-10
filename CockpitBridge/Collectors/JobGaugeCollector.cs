@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using CockpitBridge.Dto;
 using Dalamud.Game.ClientState.JobGauge.Enums;
 using Dalamud.Game.ClientState.JobGauge.Types;
@@ -14,12 +15,17 @@ public sealed class JobGaugeCollector
 {
     private readonly IJobGauges gauges;
     private readonly IPlayerState playerState;
+    private readonly IDataManager dataManager;
     private readonly IPluginLog log;
 
-    public JobGaugeCollector(IJobGauges gauges, IPlayerState playerState, IPluginLog log)
+    private uint[] drawActionIds = Array.Empty<uint>();
+    private bool drawResolved;
+
+    public JobGaugeCollector(IJobGauges gauges, IPlayerState playerState, IDataManager dataManager, IPluginLog log)
     {
         this.gauges = gauges;
         this.playerState = playerState;
+        this.dataManager = dataManager;
         this.log = log;
     }
 
@@ -106,11 +112,16 @@ public sealed class JobGaugeCollector
     {
         var g = this.gauges.Get<ASTGauge>();
         var astral = g.ActiveDraw == DrawType.Astral;
+        var drawRemaining = this.GetDrawCooldownRemaining();
 
         return new GaugeDto
         {
             Job = "AST",
+            Phase = astral ? "astral" : "umbral",
             Note = astral ? "星极牌组" : "灵极牌组",
+            DrawNext = astral ? "灵极抽卡" : "星极抽卡",
+            DrawCooldown = drawRemaining,
+            DrawReady = drawRemaining <= 0.05,
             Parts =
             {
                 CardSlot("出卡 I", g.Card1),
@@ -119,6 +130,82 @@ public sealed class JobGaugeCollector
                 CardSlot("小奥秘", g.DrawnCrownCard),
             },
         };
+    }
+
+    /// <summary>
+    /// 星极/灵极抽卡共享 55 秒冷却。技能 ID 通过 Action 表按国服名字反查并缓存，
+    /// 冷却值来自 ActionManager.Cooldowns 的字段读取。
+    /// </summary>
+    private double GetDrawCooldownRemaining()
+    {
+        try
+        {
+            var ids = this.ResolveDrawActionIds();
+            if (ids.Length == 0)
+            {
+                return 0;
+            }
+
+            var map = GridCollector.BuildCooldownMap();
+            var best = 0.0;
+            foreach (var id in ids)
+            {
+                if (map.TryGetValue(id, out var cd) && cd.Remaining > best)
+                {
+                    best = cd.Remaining;
+                }
+            }
+
+            return best;
+        }
+        catch (Exception ex)
+        {
+            this.log.Debug($"[MS-HUD] 抽卡冷却读取失败: {ex.Message}");
+            return 0;
+        }
+    }
+
+    private uint[] ResolveDrawActionIds()
+    {
+        if (this.drawResolved)
+        {
+            return this.drawActionIds;
+        }
+
+        this.drawResolved = true;
+        try
+        {
+            var sheet = this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>();
+            if (sheet is null)
+            {
+                return this.drawActionIds;
+            }
+
+            var found = new List<uint>(2);
+            for (uint id = 1; id <= 50000 && found.Count < 2; id++)
+            {
+                var action = sheet.GetRow(id);
+                if (action.RowId == 0)
+                {
+                    continue;
+                }
+
+                var name = action.Name.ToString();
+                if (name is "星极抽卡" or "灵极抽卡")
+                {
+                    found.Add(id);
+                }
+            }
+
+            this.drawActionIds = found.ToArray();
+            this.log.Information($"[MS-HUD] AST 抽卡技能 ID: {string.Join(',', this.drawActionIds)}");
+        }
+        catch (Exception ex)
+        {
+            this.log.Debug($"[MS-HUD] 抽卡技能 ID 解析失败: {ex.Message}");
+        }
+
+        return this.drawActionIds;
     }
 
     private static GaugePartDto CardSlot(string slot, CardType card)

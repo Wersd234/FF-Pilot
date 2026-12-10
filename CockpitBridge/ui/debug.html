@@ -267,8 +267,12 @@
     flex:0 0 38%; border:1px solid var(--line); background:#0a1216; padding:6px 8px;
     display:flex; flex-direction:column; gap:4px; overflow:hidden;
   }
-  .reactor-head { font-size:10px; letter-spacing:.16em; color:#6d868c; }
+  .reactor-head { display:flex; align-items:baseline; gap:8px; font-size:10px; letter-spacing:.16em; color:#6d868c; }
   .reactor-head b { color:var(--cy); font-weight:400; }
+  .drawinfo { margin-left:auto; font-size:10px; letter-spacing:.04em; color:#6d868c; white-space:nowrap; }
+  .drawinfo.astral { color:#ffb648; }
+  .drawinfo.umbral { color:#4aa8ff; }
+  .drawinfo.ready { color:var(--gr); font-weight:700; }
   .reactor-body { display:flex; flex-direction:column; gap:7px; overflow:hidden; }
   .reactor-empty { color:#2c4046; font-size:11px; padding:6px 0; }
   .rpart { display:flex; align-items:center; gap:6px; font-size:12px; }
@@ -413,7 +417,10 @@
 
       <div class="bottom-row">
         <div class="reactor">
-          <div class="reactor-head">CORE REACTOR <b id="reactor-job"></b></div>
+          <div class="reactor-head">
+            <span>CORE REACTOR <b id="reactor-job"></b></span>
+            <span class="drawinfo" id="reactor-draw"></span>
+          </div>
           <div id="reactor" class="reactor-body"></div>
           <div class="reactor-extra">
             <div class="rlights" id="r-lights"></div>
@@ -980,9 +987,31 @@ function renderGlobals(list) {
 }
 
 /* ---------------- 职业量谱（反应炉） ---------------- */
+let lastDrawReady = null;
+
 function renderGauge(g) {
   const body = $('reactor');
+  const drawEl = $('reactor-draw');
   $('reactor-job').textContent = g && g.job ? (g.note ? `${g.job} · ${g.note}` : g.job) : '';
+
+  // 占星抽卡轮次 / CD
+  if (g && g.drawNext) {
+    drawEl.style.display = '';
+    if (g.drawReady) {
+      drawEl.className = 'drawinfo ready';
+      drawEl.textContent = `下轮 ${g.drawNext} · DRAW READY!`;
+      if (lastDrawReady === false) sfxTap();
+    } else {
+      drawEl.className = 'drawinfo ' + (g.phase === 'astral' ? 'astral' : 'umbral');
+      drawEl.textContent = `下轮 ${g.drawNext} · ${g.drawCooldown.toFixed(1)}s`;
+    }
+
+    lastDrawReady = !!g.drawReady;
+  } else {
+    drawEl.style.display = 'none';
+    lastDrawReady = null;
+  }
+
   if (!g || !g.parts || g.parts.length === 0) {
     body.innerHTML = '<div class="reactor-empty">当前职业无量谱面板</div>';
     return;

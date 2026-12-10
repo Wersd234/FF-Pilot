@@ -38,6 +38,18 @@ public sealed class GaugeDto
     /// <summary>附注，如占星的"星极牌组 / 灵极牌组"。</summary>
     public string Note { get; set; } = string.Empty;
 
+    /// <summary>占星轮次：astral（星极）/ umbral（灵极）。</summary>
+    public string Phase { get; set; } = string.Empty;
+
+    /// <summary>下一轮要用的抽卡名，如"灵极抽卡"。</summary>
+    public string DrawNext { get; set; } = string.Empty;
+
+    /// <summary>抽卡剩余冷却秒数；0 表示就绪。</summary>
+    public double DrawCooldown { get; set; }
+
+    /// <summary>抽卡是否已就绪（55 秒 CD 走完）。</summary>
+    public bool DrawReady { get; set; }
+
     public List<GaugePartDto> Parts { get; set; } = new();
 }
 

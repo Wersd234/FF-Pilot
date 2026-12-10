@@ -40,7 +40,7 @@ public sealed class Plugin : IDalamudPlugin
         var party = new PartyCollector(partyList, objectTable, dataManager, log);
         var grid = new GridCollector(dataManager, log);
         var target = new TargetCollector(targetManager, objectTable, playerState, dataManager, log);
-        var jobGauge = new JobGaugeCollector(jobGauges, playerState, log);
+        var jobGauge = new JobGaugeCollector(jobGauges, playerState, dataManager, log);
 
         var executor = new GameActionExecutor(
             framework,
