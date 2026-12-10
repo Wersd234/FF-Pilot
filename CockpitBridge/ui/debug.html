@@ -373,6 +373,17 @@
   .scope-row label { display:flex; gap:4px; align-items:center; cursor:pointer; }
   .scope-row input { accent-color:#35f0e0; }
   .scope-hint { color:#4a6068; font-size:10px; margin-left:auto; }
+
+  /* 框选 */
+  .cell.picked { border-color:var(--cy); box-shadow: inset 0 0 12px rgba(53,240,224,.55); }
+  .selbar {
+    position:fixed; left:50%; bottom:16px; transform:translateX(-50%);
+    display:flex; gap:10px; align-items:center; z-index:25;
+    background:rgba(11,17,20,.96); border:1px solid var(--cy); padding:8px 14px; font-size:12px;
+    box-shadow:0 0 18px rgba(53,240,224,.25);
+  }
+  .selbar.hidden { display:none; }
+  .selbar span { color:var(--cy); }
 </style>
 </head>
 <body>
@@ -408,6 +419,7 @@
       <span class="muted" id="gridinfo"></span>
       <span class="spacer"></span>
       <button id="btn-edit">编辑绑定</button>
+      <button id="btn-multi">框选</button>
       <button id="btn-rowtgt">行指向: OFF</button>
     </div>
     <div id="grid-wrap"><div id="grid"></div></div>
@@ -486,6 +498,13 @@
 </main>
 
 <div id="logdrawer"></div>
+
+<div id="selbar" class="selbar hidden">
+  <span id="selcount">已选 0 格</span>
+  <button id="sel-apply">应用绑定</button>
+  <button id="sel-clear">清空</button>
+  <button id="sel-exit">退出框选</button>
+</div>
 
 <div id="picker">
   <div class="picker-box">
@@ -724,6 +743,7 @@ function kindTag(k) {
 }
 
 function onCellClick(row, col) {
+  if (multiMode) { toggleCellSelection(row, col); return; }
   if (editMode) { openPicker({ kind: 'cell', row, col }); return; }
   sfxTap();
   send({ type: 'trigger_cell', row, col });
@@ -732,9 +752,10 @@ function onCellClick(row, col) {
 /* ---------------- picker ---------------- */
 function openPicker(target) {
   pickerTarget = target;
-  $('picker-title').textContent = target.kind === 'global'
-    ? `绑定 火控 #${target.index}`
-    : `绑定 R${target.row} C${target.col}`;
+  $('picker-title').textContent =
+    target.kind === 'global' ? `绑定 火控 #${target.index}` :
+    target.kind === 'multi' ? `绑定 已选 ${target.cells.length} 格` :
+    `绑定 R${target.row} C${target.col}`;
   pickerRows.innerHTML = '';
   for (let h = 0; h < 10; h++) {
     const div = document.createElement('div');
@@ -759,6 +780,12 @@ function currentScope() {
 function applyBinding(target, hotbarId, slotIndex) {
   const scope = currentScope();
 
+  if (target.kind === 'multi') {
+    send({ type: 'bind_cells', hotbarId, slotIndex, text: target.cells.join(';') });
+    setMultiMode(false);
+    return;
+  }
+
   if (target.kind === 'global') {
     if (scope === 'all') {
       send({ type: 'fill_bindings', hotbarId, slotIndex, text: 'global' });
@@ -781,12 +808,10 @@ function applyBinding(target, hotbarId, slotIndex) {
 
 $('picker-cancel').onclick = () => picker.classList.remove('show');
 $('picker-clear').onclick = () => {
-  if (pickerTarget) {
-    if (pickerTarget.kind === 'global') {
-      send({ type: 'clear_global_binding', row: pickerTarget.index });
-    } else {
-      send({ type: 'clear_binding', row: pickerTarget.row, col: pickerTarget.col });
-    }
+  if (pickerTarget && pickerTarget.kind === 'global') {
+    send({ type: 'clear_global_binding', row: pickerTarget.index });
+  } else if (pickerTarget && pickerTarget.kind === 'cell') {
+    send({ type: 'clear_binding', row: pickerTarget.row, col: pickerTarget.col });
   }
   picker.classList.remove('show');
 };
@@ -1191,6 +1216,40 @@ function renderGauge(g) {
       <span class="pips">${pips}</span>${timer}</div>`;
   }).join('');
 }
+
+/* ---------------- 框选多选 ---------------- */
+let multiMode = false;
+const selectedCells = new Set();
+
+function refreshSelectionUI() {
+  for (const key in cells) {
+    cells[key].el.classList.toggle('picked', selectedCells.has(key));
+  }
+  $('selbar').classList.toggle('hidden', !multiMode);
+  $('selcount').textContent = `已选 ${selectedCells.size} 格`;
+  $('btn-multi').classList.toggle('on', multiMode);
+}
+
+function setMultiMode(on) {
+  multiMode = !!on;
+  if (!multiMode) selectedCells.clear();
+  refreshSelectionUI();
+}
+
+function toggleCellSelection(row, col) {
+  const key = `${row},${col}`;
+  if (selectedCells.has(key)) selectedCells.delete(key);
+  else selectedCells.add(key);
+  refreshSelectionUI();
+}
+
+$('btn-multi').onclick = () => setMultiMode(!multiMode);
+$('sel-clear').onclick = () => { selectedCells.clear(); refreshSelectionUI(); };
+$('sel-exit').onclick = () => setMultiMode(false);
+$('sel-apply').onclick = () => {
+  if (selectedCells.size === 0) return;
+  openPicker({ kind: 'multi', cells: Array.from(selectedCells) });
+};
 
 connect();
 </script>

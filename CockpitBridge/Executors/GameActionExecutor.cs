@@ -131,6 +131,9 @@ public sealed class GameActionExecutor
             case "fill_bindings":
                 return this.FillBindings(command);
 
+            case "bind_cells":
+                return this.BindCells(command);
+
             case "clear_global_binding":
                 return this.ClearGlobalBinding(command);
 
@@ -432,6 +435,47 @@ public sealed class GameActionExecutor
                     count++;
                 }
             }
+        }
+
+        this.configuration.Save();
+        return Ack(command, true, $"filled:{count}");
+    }
+
+    /// <summary>
+    /// 自由框选：text 里是 "r,c;r,c;..." 的格子列表，一次写入同一个槽位。
+    /// 用于"整行整列都不合适，只想改其中几格"的情况。
+    /// </summary>
+    private AckDto BindCells(CommandDto command)
+    {
+        if (command.HotbarId < 0 || command.HotbarId > 9 ||
+            command.SlotIndex < 0 || command.SlotIndex > 11 ||
+            string.IsNullOrWhiteSpace(command.Text))
+        {
+            return Ack(command, false, "bad_params");
+        }
+
+        var rows = Math.Max(1, this.configuration.GridRows);
+        var cols = Math.Max(1, this.configuration.GridCols);
+        var binding = new CellBinding { HotbarId = command.HotbarId, SlotIndex = command.SlotIndex };
+        var count = 0;
+
+        foreach (var part in command.Text.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var pair = part.Split(',');
+            if (pair.Length != 2 ||
+                !int.TryParse(pair[0], out var row) ||
+                !int.TryParse(pair[1], out var col))
+            {
+                continue;
+            }
+
+            if (row < 0 || row >= rows || col < 0 || col >= cols)
+            {
+                continue;
+            }
+
+            this.configuration.SetBinding(row, col, binding);
+            count++;
         }
 
         this.configuration.Save();
