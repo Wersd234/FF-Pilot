@@ -179,6 +179,9 @@ public sealed class GridCellDto
     public bool IsProc { get; set; }
 
     public bool IsUsable { get; set; } = true;
+
+    /// <summary>原始技能已变成二段续键（如礼仪之铃引爆、地星爆炸）。</summary>
+    public bool IsStage2 { get; set; }
 }
 
 public sealed class BindingDto

@@ -235,8 +235,11 @@ public sealed unsafe class GridCollector
             var adjustedId = slot->ApparentActionId != 0 ? slot->ApparentActionId : rawId;
             cell.ActionId = adjustedId;
 
-            // 冷却：原始 ID、替换后 ID、以及两者的冷却组取剩余最长。
-            // GCD（组 57）单独记录，前端画细线，不遮技能图标。
+            // 技能已变身（礼仪之铃→引爆、地星→爆炸、星极→灵极抽卡）：
+            // 图标与冷却只认变身后的技能，否则 180 秒大 CD 会把 1 秒的续键按钮盖黑。
+            var transformed = adjustedId != 0 && adjustedId != rawId;
+            cell.IsStage2 = transformed;
+
             var bestRemaining = 0.0;
             var bestTotal = 0.0;
             var gcdRemaining = 0.0;
@@ -278,12 +281,13 @@ public sealed unsafe class GridCollector
                 }
             }
 
-            ConsiderAction(rawId);
-            ConsiderAction(adjustedId);
-
             var sheet = this.GetActionSheet();
-            foreach (var actionId in new[] { rawId, adjustedId })
+            var idsToCheck = transformed ? new[] { adjustedId } : new[] { rawId, adjustedId };
+
+            foreach (var actionId in idsToCheck)
             {
+                ConsiderAction(actionId);
+
                 var action = sheet is null ? default : sheet.GetRow(actionId);
                 if (action.RowId == 0)
                 {

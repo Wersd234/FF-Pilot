@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using CockpitBridge.Dto;
+using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
@@ -291,8 +292,59 @@ public sealed class GameActionExecutor
             return Ack(command, false, "not_in_game");
         }
 
-        var result = module->ExecuteSlotById((uint)binding.HotbarId, (uint)binding.SlotIndex);
-        this.log.Debug($"[MS-HUD] ExecuteSlotById({binding.HotbarId},{binding.SlotIndex}) -> {result}");
+        return this.ExecuteSlot(binding.HotbarId, binding.SlotIndex, command);
+    }
+
+    /// <summary>
+    /// 执行一个热键栏槽位。
+    /// 地面目标技能（地星 / 庇护所 / 罩子 / 礼仪之铃第一段）不走热键触发，
+    /// 否则会在主屏弹出准星等人点地面；这里直接落到目标（或自己）脚下。
+    /// </summary>
+    private unsafe AckDto ExecuteSlot(int hotbarId, int slotIndex, CommandDto command)
+    {
+        var module = RaptureHotbarModule.Instance();
+        if (module == null)
+        {
+            return Ack(command, false, "not_in_game");
+        }
+
+        var slot = module->GetSlotById((uint)hotbarId, (uint)slotIndex);
+        if (slot == null || slot->IsEmpty)
+        {
+            return Ack(command, false, "not_found");
+        }
+
+        var rawId = slot->CommandId;
+        var adjustedId = slot->ApparentActionId != 0 ? slot->ApparentActionId : rawId;
+
+        if (slot->CommandType == RaptureHotbarModule.HotbarSlotType.Action && adjustedId != 0)
+        {
+            this.actionSheet ??= this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>();
+            var row = this.actionSheet is null ? default : this.actionSheet.GetRow(adjustedId);
+
+            if (row.RowId != 0 && row.TargetArea)
+            {
+                var anchor = this.targetManager.Target ?? (IGameObject?)this.objectTable.LocalPlayer;
+                var manager = ActionManager.Instance();
+                if (anchor is not null && manager is not null)
+                {
+                    var position = anchor.Position;
+                    var placed = manager->UseActionLocation(
+                        ActionType.Action,
+                        adjustedId,
+                        anchor.GameObjectId,
+                        &position,
+                        0,
+                        0);
+
+                    this.log.Debug($"[MS-HUD] ground {adjustedId} -> {placed}");
+                    return Ack(command, placed, placed ? null : "exec_failed");
+                }
+            }
+        }
+
+        var result = module->ExecuteSlotById((uint)hotbarId, (uint)slotIndex);
+        this.log.Debug($"[MS-HUD] ExecuteSlotById({hotbarId},{slotIndex}) -> {result}");
         return Ack(command, true, null);
     }
 
@@ -353,9 +405,7 @@ public sealed class GameActionExecutor
             return Ack(command, false, "not_in_game");
         }
 
-        var result = module->ExecuteSlotById((uint)binding.HotbarId, (uint)binding.SlotIndex);
-        this.log.Debug($"[MS-HUD] global #{index} ExecuteSlotById({binding.HotbarId},{binding.SlotIndex}) -> {result}");
-        return Ack(command, true, null);
+        return this.ExecuteSlot(binding.HotbarId, binding.SlotIndex, command);
     }
 
     private AckDto SetGlobalBinding(CommandDto command)
