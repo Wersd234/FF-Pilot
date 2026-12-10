@@ -394,6 +394,7 @@ function renderGrid(g) {
 
   const bound = g.cells.filter(c => c.bound).length;
   gridInfoEl.textContent = `${g.rows}×${g.cols} · 已绑 ${bound} · 行指向 ${g.rowTargeting ? 'ON' : 'OFF'}`;
+  setRowTargetingUI(!!g.rowTargeting);   // 每帧以服务端状态为准，按钮不会"按了没反应"
   updateRowLabels();
 
   for (const c of g.cells) {
@@ -475,16 +476,24 @@ $('btn-edit').onclick = (e) => {
   e.target.classList.toggle('on', editMode);
   e.target.textContent = editMode ? '退出编辑' : '编辑绑定';
 };
-$('btn-rowtgt').onclick = (e) => send({ type: 'set_row_targeting', enabled: e.target.dataset.on !== '1' });
+$('btn-rowtgt').onclick = () => {
+  const next = !(lastRowTgt === true);
+  setRowTargetingUI(next);                     // 先乐观切换，服务端状态每帧也会覆盖回来
+  send({ type: 'set_row_targeting', enabled: next });
+};
 $('btn-clear').onclick = () => send({ type: 'clear_target' });
 $('btn-focus').onclick = () => send({ type: 'target_focus' });
 $('btn-log').onclick = (e) => { logEl.classList.toggle('show'); e.target.classList.toggle('on', logEl.classList.contains('show')); };
 
+let lastRowTgt = null;
 function setRowTargetingUI(on) {
+  on = !!on;
+  if (lastRowTgt === on) return;
+  lastRowTgt = on;
   const b = $('btn-rowtgt');
   b.dataset.on = on ? '1' : '0';
   b.textContent = `行指向: ${on ? 'ON' : 'OFF'}`;
-  b.classList.toggle('on', !!on);
+  b.classList.toggle('on', on);
 }
 
 /* ---------------- host bridge（外壳里才存在） ---------------- */
