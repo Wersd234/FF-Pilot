@@ -20,10 +20,12 @@
 | ReShade | 有（`game\dxgi.dll`）→ 与 WebView2 无冲突，但与 Dalamud 注入顺序相关 | ⚠ 记录 |
 | WebView2 Runtime | **158.0.4370.61**（已装，无需用户再装） | ✅ |
 | .NET 运行时 | 6.0.36 / 8.0.21 / **10.0.8** + WindowsDesktop 10.0.8 | ✅ |
-| **.NET SDK** | **未安装（0 个 SDK）** | ❌ **M1 阻塞项** |
-| **Node.js / npm** | **未安装** | ❌ **M1/M4 阻塞项** |
+| **.NET SDK** | **10.0.405**（2026-12-10 补装） | ✅ |
+| **Node.js / npm** | **Node 26.15.0 / npm 11.21.3**（补装；registry = npmjs.org） | ✅ |
+| Dalamud.NET.Sdk | **15.0.0**（NuGet 上的最新版，与 API 15 对应） | ✅ |
+| Microsoft.Web.WebView2 | **1.0.4370.26**（NuGet 解析结果） | ✅ |
 
-> 结论：写代码前必须补两样东西——**.NET SDK 10**（编译插件与外壳）与 **Node.js LTS**（构建前端）。运行时已有，SDK 没有，`dotnet build` 现在会直接失败。
+> 工具链已全部就位，且已用两个冒烟工程验证过编译（见 §1.2）。M1 不再有环境阻塞。
 
 ### 1.1 显示器与触摸（关键，直接影响 04 文档）
 
@@ -39,6 +41,25 @@
 **影响 1**：视口基准从 `1920×600` 修正为 **`1920×720`**（16:6 成立）。
 **影响 2**：副屏是独立触摸设备，但 Windows 仍会把触点映射为鼠标位置 → [04 文档](04-focusless-shell.md) 的光标锚定是**必需项**，不是可选优化。
 **影响 3**：两台设备都是触摸屏，方案 B（宿主层命中测试）的收益更高：WebView2 完全不接输入，规避 Chromium 焦点路径。
+
+### 1.2 工具链验证（冒烟测试，2026-12-10）
+
+两个一次性工程实测，结论：**插件与外壳都能编译**。
+
+| 冒烟工程 | 内容 | 结果 |
+| :--- | :--- | :--- |
+| `dalamud-smoke` | `Dalamud.NET.Sdk/15.0.0` + 最小 `IDalamudPlugin` | 编译**成功**（`SmokePlugin.dll`），打包阶段因清单缺字段报错（预期内） |
+| `shell-smoke` | `net10.0-windows` + `UseWindowsForms` + `Microsoft.Web.WebView2` + PerMonitorV2 清单 | 编译**成功**（`ShellSmoke.dll`），1 条无害警告 |
+
+**踩到的 4 个坑（已记录，避免重复）**
+
+1. **`DALAMUD_HOME` 必须设**：`Dalamud.NET.Sdk` 默认找 `%APPDATA%\XIVLauncher\addon\Hooks\dev\`，但本机是 **XIVLauncherCN**，实际路径为 `%APPDATA%\XIVLauncherCN\addon\Hooks\dev\`。不设就对不上，报 `Dalamud installation not found`。
+   解决：`DALAMUD_HOME=<...>\XIVLauncherCN\addon\Hooks\dev`（SDK 支持该环境变量），或在 csproj 里覆盖 `<DalamudLibPath>`（对 CN 用户更友好的做法，M1 采用后者 + 存在性判断）。
+2. **清单字段是硬要求**：`DalamudPackager 15.0.0` 要求 manifest 里有 `Name` / `Author` / `Description` / `Punchline`，缺一个就 `error : xxx is required`。
+3. **`npm` 不能直接调用**：脚本执行策略禁止 `npm.ps1`，必须用 **`npm.cmd`**（`& "C:\Program Files\nodejs\npm.cmd" ...`）。本会话新建进程也不会自动继承 PATH，需显式加 `C:\Program Files\nodejs`。
+4. **SDK 已自带一批默认值**：`TargetFramework=net10.0-windows`、`LangVersion=14.0`、`PlatformTarget=x64`、`Nullable=enable`、`AllowUnsafeBlocks=true` 都由 `Dalamud.NET.Sdk` 设好，csproj 里不用重复写。
+
+此外 `Dalamud.NET.Sdk` 默认引用（`Private=false`，不随插件分发）：`Dalamud`、`Dalamud.Bindings.ImGui/ImPlot/ImGuizmo`、`FFXIVClientStructs`、`InteropGenerator.Runtime`、`Newtonsoft.Json`、`Lumina`、`Lumina.Excel`、`Serilog`、`Microsoft.Extensions.ObjectPool` → **JSON 可用 Newtonsoft，无需额外引包**。
 
 ---
 
@@ -122,6 +143,6 @@
 
 ## 5. 下一动作
 
-1. 装 **.NET SDK 10** 与 **Node.js LTS**（M1 阻塞项）；
-2. 回复 Q3（镜像哪几条热键栏），我据此把 `Configuration` 默认值写死；
-3. 我出 M1 骨架：`CockpitBridge.csproj` + 清单 + `Plugin.cs` + `PartyCollector` + `SelfCollector` + `LocalBridgeServer` + `ui/debug.html`。
+1. ~~环境准备~~ → **已完成**：.NET SDK 10.0.405、Node 26.15.0、`Dalamud.NET.Sdk 15.0.0`、WebView2 包全部验证可编译；
+2. 回复 **Q3（镜像哪几条热键栏）**，我据此把 `Configuration` 默认值写死；
+3. 我出 M1 骨架：`CockpitBridge.csproj`（内置 CN 启动器的 `DalamudLibPath` 兼容）+ 清单 + `Plugin.cs` + `PartyCollector` + `SelfCollector` + `LocalBridgeServer` + `ui/debug.html`。

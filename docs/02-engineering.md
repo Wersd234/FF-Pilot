@@ -305,8 +305,8 @@ class SlotView {
 | :--- | :--- | :--- |
 | Windows | 11 build 26300 | ✅ |
 | .NET 运行时 | 6.0.36 / 8.0.21 / **10.0.8** + WindowsDesktop 10.0.8 | ✅ |
-| **.NET SDK** | **未安装** | ❌ 需装 SDK 10 才能 `dotnet build` |
-| **Node.js** | **未安装** | ❌ 需装 LTS 才能构建前端 |
+| **.NET SDK** | **10.0.405** | ✅ 已验证可编译插件与外壳 |
+| **Node.js** | **26.15.0 / npm 11.21.3** | ✅ |
 | Dalamud | **15.0.4.2（API Level 15）** | ✅ 用 `Dalamud.NET.Sdk` 15.x |
 | FFXIVClientStructs | **7.58.1.9614** | ✅ |
 | 游戏 | `D:\FF14\game`，ver `2026.11.25` | ✅ |
@@ -329,13 +329,18 @@ class SlotView {
 ## 10. 开发与调试
 
 ```powershell
-# 前端开发（独立热更，直连插件端口）
-cd cockpit-ui; npm i; npm run dev -- --host 127.0.0.1 --port 5173
+# 0) 前置：本机是 XIVLauncherCN，必须让 Dalamud.NET.Sdk 找到 dev 目录
+$env:DALAMUD_HOME = "$env:APPDATA\XIVLauncherCN\addon\Hooks\dev"
+#    （M1 的 csproj 已内置该回退逻辑，通常无需手动设）
 
-# 插件
-cd CockpitBridge; dotnet build -c Debug     # 输出到 Dalamud dev plugin 目录
+# 1) 前端（Node 不在 PATH 时用绝对路径，且必须用 npm.cmd，npm.ps1 会被执行策略拦）
+$env:PATH = "C:\Program Files\nodejs;$env:PATH"
+cd cockpit-ui; & npm.cmd i; & npm.cmd run dev -- --host 127.0.0.1 --port 5173
 
-# 外壳
+# 2) 插件
+cd CockpitBridge; dotnet build -c Debug
+
+# 3) 外壳
 cd CockpitShell; dotnet run -c Debug -- --screen=2 --debug
 ```
 
