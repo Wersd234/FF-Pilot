@@ -31,6 +31,7 @@ public sealed class MainForm : Form
     private const int MaNoActivate = 3;
 
     private readonly string[] args;
+    private readonly ShellSettings settings;
     private readonly System.Windows.Forms.Timer housekeeping = new() { Interval = 500 };
     private readonly System.Windows.Forms.Timer cursorTracker = new() { Interval = 30 };
     private readonly NotifyIcon tray;
@@ -51,12 +52,15 @@ public sealed class MainForm : Form
     private bool guardCursor;
     private volatile bool guardSuppress;
     private volatile bool stopping;
+    private int port;
     private Thread? guardThread;
     private ToolStripMenuItem? guardMenuItem;
 
     public MainForm(string[] args)
     {
         this.args = args;
+        this.settings = ShellSettings.Load();
+        this.port = this.ResolvePort();
 
         this.Text = "MS-HUD Cockpit";
         this.FormBorderStyle = FormBorderStyle.None;
@@ -135,10 +139,16 @@ public sealed class MainForm : Form
         this.guardMenuItem.CheckedChanged += (_, _) =>
         {
             this.guardCursor = this.guardMenuItem.Checked;
+            this.settings.GuardCursor = this.guardCursor;
+            this.settings.Save();
             this.PostGuardState();
             Log($"guardCursor -> {this.guardCursor}");
         };
         menu.Items.Add(this.guardMenuItem);
+
+        var screenItem = new ToolStripMenuItem("选择显示器");
+        screenItem.DropDownOpening += (_, _) => this.BuildScreenMenu(screenItem);
+        menu.Items.Add(screenItem);
 
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("退出", null, (_, _) => this.Close());
@@ -168,6 +178,111 @@ public sealed class MainForm : Form
         this.StartGuardThread();
     }
 
+    private void BuildScreenMenu(ToolStripMenuItem parent)
+    {
+        parent.DropDownItems.Clear();
+        foreach (var screen in Screen.AllScreens)
+        {
+            var label = $"{screen.DeviceName}   {screen.Bounds.Width}×{screen.Bounds.Height}"
+                        + (screen.Primary ? "  (主屏)" : string.Empty);
+            var item = new ToolStripMenuItem(label)
+            {
+                Checked = string.Equals(screen.DeviceName, this.settings.ScreenDevice, StringComparison.OrdinalIgnoreCase),
+            };
+            var captured = screen;
+            item.Click += (_, _) =>
+            {
+                this.settings.ScreenDevice = captured.DeviceName;
+                this.settings.Save();
+                this.PlaceOnScreen();
+                Log($"screen picked: {captured.DeviceName}");
+            };
+            parent.DropDownItems.Add(item);
+        }
+    }
+
+    /// <summary>
+    /// 选屏顺序：--screen= 显式指定 → 上次记住的屏 → 第一块非主屏 → 主屏。
+    /// 这样换机器不用改代码，选一次就记住了。
+    /// </summary>
+    private Screen ResolveScreen()
+    {
+        var screens = Screen.AllScreens;
+
+        var screenArg = this.args.FirstOrDefault(a => a.StartsWith("--screen=", StringComparison.OrdinalIgnoreCase));
+        if (screenArg is not null)
+        {
+            var value = screenArg.Substring("--screen=".Length);
+            if (int.TryParse(value, out var index) && index >= 1 && index <= screens.Length)
+            {
+                return screens[index - 1];
+            }
+
+            var byName = screens.FirstOrDefault(s => string.Equals(s.DeviceName, value, StringComparison.OrdinalIgnoreCase));
+            if (byName is not null)
+            {
+                return byName;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(this.settings.ScreenDevice))
+        {
+            var remembered = screens.FirstOrDefault(
+                s => string.Equals(s.DeviceName, this.settings.ScreenDevice, StringComparison.OrdinalIgnoreCase));
+            if (remembered is not null)
+            {
+                return remembered;
+            }
+        }
+
+        return screens.FirstOrDefault(s => !s.Primary) ?? screens[0];
+    }
+
+    private int ResolvePort()
+    {
+        var portArg = this.args.FirstOrDefault(a => a.StartsWith("--port=", StringComparison.OrdinalIgnoreCase));
+        if (portArg is not null && int.TryParse(portArg.Substring("--port=".Length), out var explicitPort) && explicitPort > 0)
+        {
+            return explicitPort;
+        }
+
+        if (this.settings.Port > 0 && ProbePort(this.settings.Port))
+        {
+            return this.settings.Port;
+        }
+
+        for (var candidate = 37990; candidate <= 37999; candidate++)
+        {
+            if (ProbePort(candidate))
+            {
+                this.settings.Port = candidate;
+                this.settings.Save();
+                return candidate;
+            }
+        }
+
+        return this.settings.Port > 0 ? this.settings.Port : 37990;
+    }
+
+    private static bool ProbePort(int port)
+    {
+        try
+        {
+            using var client = new System.Net.Sockets.TcpClient();
+            var task = client.ConnectAsync(System.Net.IPAddress.Loopback, port);
+            if (!task.Wait(250))
+            {
+                return false;
+            }
+
+            return client.Connected;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
@@ -178,13 +293,13 @@ public sealed class MainForm : Form
     private void PlaceOnScreen()
     {
         var screens = Screen.AllScreens;
-        Screen target = screens.FirstOrDefault(s => !s.Primary) ?? screens[0];
+        var target = this.ResolveScreen();
 
-        var screenArg = this.args.FirstOrDefault(a => a.StartsWith("--screen=", StringComparison.OrdinalIgnoreCase));
-        if (screenArg is not null && int.TryParse(screenArg.Substring("--screen=".Length), out var index)
-            && index >= 1 && index <= screens.Length)
+        // 自动选中的屏也记住，下次直接命中
+        if (!string.Equals(this.settings.ScreenDevice, target.DeviceName, StringComparison.OrdinalIgnoreCase))
         {
-            target = screens[index - 1];
+            this.settings.ScreenDevice = target.DeviceName;
+            this.settings.Save();
         }
 
         Log("screens: " + string.Join(" | ", screens.Select(s => $"{s.DeviceName} primary={s.Primary} {s.Bounds}")));
@@ -213,7 +328,9 @@ public sealed class MainForm : Form
         }
 
         this.anchorCursor = !target.Primary;
-        this.guardCursor = !target.Primary && !this.args.Contains("--no-guard", StringComparer.OrdinalIgnoreCase);
+        this.guardCursor = !target.Primary
+                           && !this.args.Contains("--no-guard", StringComparer.OrdinalIgnoreCase)
+                           && this.settings.GuardCursor;
 
         if (this.guardMenuItem is not null)
         {
@@ -468,7 +585,7 @@ public sealed class MainForm : Form
             return urlArg.Substring("--url=".Length);
         }
 
-        return "http://127.0.0.1:37990/ui/debug.html";
+        return $"http://127.0.0.1:{this.port}/ui/debug.html";
     }
 
     /// <summary>
