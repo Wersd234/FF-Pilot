@@ -62,6 +62,7 @@
 | [docs/06-compliance-and-risk.md](docs/06-compliance-and-risk.md) | 合规边界与风险登记表 | 立项 / 评审 |
 | [docs/07-m0-findings.md](docs/07-m0-findings.md) | **M0 实测结论**：本机环境、显示器与触摸、已核实的 Dalamud/CS API 签名 | 所有人（编码前必读） |
 | [docs/08-backlog.md](docs/08-backlog.md) | 待办与已知限制：打包分发、CD/充能/Proc、数据完整性、多屏边界、工程债 | 所有人 |
+| [docs/09-packaging.md](docs/09-packaging.md) | **打包与分发**：一键打包脚本、exe 与插件 zip、目标机安装步骤、端口约定 | 所有人 |
 
 ---
 
@@ -131,7 +132,6 @@ FF-Pilot/
 ---
 
 ## 九、快速开始（M1 桥接层）
-
 ```powershell
 # 1) 编译（csproj 已内置 XIVLauncherCN 的 DalamudLibPath 回退，通常不用设环境变量）
 cd CockpitBridge
