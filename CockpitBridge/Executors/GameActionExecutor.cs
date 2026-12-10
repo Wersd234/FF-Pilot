@@ -419,6 +419,15 @@ public sealed class GameActionExecutor
                         0);
 
                     this.log.Debug($"[MS-HUD] ground {adjustedId} -> {placed}");
+
+                    if (placed)
+                    {
+                        this.actionSheet ??= this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>();
+                        var nameRow = this.actionSheet is null ? default : this.actionSheet.GetRow(adjustedId);
+                        var name = nameRow.RowId != 0 ? nameRow.Name.ToString() : $"#{adjustedId}";
+                        CockpitBridge.Collectors.GroundEffectTracker.Add(name, adjustedId);
+                    }
+
                     return Ack(command, placed, placed ? null : "exec_failed");
                 }
             }

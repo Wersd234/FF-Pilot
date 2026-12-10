@@ -149,6 +149,7 @@ public sealed class SnapshotBroadcaster
                 Gauge = this.gaugeCollector.Collect(),
                 Diag = this.diag,
                 LimitBreak = CollectLimitBreak(),
+                GroundEffects = GroundEffectTracker.Snapshot(),
             };
 
             var payload = JsonSerializer.Serialize(snapshot, JsonOptions);

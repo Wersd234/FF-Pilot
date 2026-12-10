@@ -184,13 +184,14 @@ public sealed class PartyCollector
             }
 
             var battle = obj as IBattleChara;
+            var (abbr, role) = ReadNpcJob(battle);
             var dto = new PartyMemberDto
             {
                 Index = index,
                 EntityId = entityId,
                 Name = obj?.Name.TextValue ?? $"NPC {index}",
-                JobAbbr = "NPC",
-                Role = "DPS",
+                JobAbbr = abbr,
+                Role = role,
                 Level = player.Level,
                 Hp = battle?.CurrentHp ?? 0,
                 MaxHp = battle?.MaxHp ?? 0,
@@ -294,13 +295,15 @@ public sealed class PartyCollector
                 break;
             }
 
+            var (jobAbbr, jobRole) = ReadNpcJob(npc);
+
             var dto = new PartyMemberDto
             {
                 Index = index,
                 EntityId = npc.EntityId,
                 Name = npc.Name.TextValue,
-                JobAbbr = "NPC",
-                Role = "DPS",
+                JobAbbr = jobAbbr,
+                Role = jobRole,
                 Level = player.Level,
                 Hp = npc.CurrentHp,
                 MaxHp = npc.MaxHp,
@@ -326,6 +329,34 @@ public sealed class PartyCollector
 
         this.log.Information($"[MS-HUD] 剧情辅助器队友 {npcs.Count} 名（对象表扫描）");
         return true;
+    }
+
+    /// <summary>
+    /// NPC 队友的职业：IPartyMember 才有 ClassJob，NPC 只能从 CS 的 Character 结构体字段读。
+    /// </summary>
+    private static unsafe (string Abbr, string Role) ReadNpcJob(IBattleChara? battle)
+    {
+        if (battle is null)
+        {
+            return ("NPC", "DPS");
+        }
+
+        try
+        {
+            var character = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)battle.Address;
+            var jobId = character->ClassJob;
+            if (jobId == 0)
+            {
+                return ("NPC", "DPS");
+            }
+
+            var (abbr, role) = JobInfo.Get(jobId);
+            return string.IsNullOrEmpty(abbr) ? ("NPC", "DPS") : (abbr, role);
+        }
+        catch
+        {
+            return ("NPC", "DPS");
+        }
     }
 
     private void CollectStatuses(StatusList statuses, PartyMemberDto dto)

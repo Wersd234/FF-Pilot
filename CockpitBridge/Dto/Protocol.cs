@@ -34,6 +34,22 @@ public sealed class SnapshotDto
 
     /// <summary>极限技能量。</summary>
     public LimitBreakDto? LimitBreak { get; set; }
+
+    /// <summary>自己放置的场地技能（庇护所 / 野战治疗阵 / 地星）。</summary>
+    public List<GroundEffectDto> GroundEffects { get; set; } = new();
+}
+
+public sealed class GroundEffectDto
+{
+    public string Name { get; set; } = string.Empty;
+
+    public uint ActionId { get; set; }
+
+    /// <summary>剩余秒数。</summary>
+    public double Remaining { get; set; }
+
+    /// <summary>总时长（用于画进度）。</summary>
+    public double Total { get; set; }
 }
 
 public sealed class LimitBreakDto
