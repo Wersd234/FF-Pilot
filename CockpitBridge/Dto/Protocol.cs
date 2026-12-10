@@ -164,6 +164,11 @@ public sealed class GridCellDto
 
     public double CooldownRemaining { get; set; }
 
+    /// <summary>GCD（公共冷却）剩余秒。与技能自身冷却分开，前端画细线而不是大扇形。</summary>
+    public double GcdRemaining { get; set; }
+
+    public double GcdTotal { get; set; }
+
     public int Charges { get; set; }
 
     public int MaxCharges { get; set; } = 1;

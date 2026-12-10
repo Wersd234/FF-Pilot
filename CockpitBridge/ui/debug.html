@@ -162,6 +162,11 @@
     font:700 clamp(13px, 2.2vh, 20px)/1 "Cascadia Mono",monospace; color:#fff;
     text-shadow:0 0 4px #000,0 0 9px #000; font-variant-numeric:tabular-nums;
   }
+  .gcdbar {
+    position:absolute; left:0; bottom:0; height:2px; width:0%;
+    background:var(--cy); opacity:.7; display:none;
+  }
+
   .bind { position:absolute; right:3px; bottom:1px; font-size:10px; color:#8fb3b9; text-shadow:0 0 3px #000; }
   .charges { position:absolute; right:3px; top:1px; font-size:11px; color:var(--am); text-shadow:0 0 3px #000; }
   .kind { position:absolute; left:3px; top:1px; font-size:9px; color:#9fd0d6; text-shadow:0 0 3px #000; }
@@ -572,12 +577,13 @@ function buildGrid(rows, cols) {
       el.className = 'cell unbound';
       el.dataset.row = r; el.dataset.col = c;
       el.innerHTML = `<div class="sq"><img alt="" /><div class="cdarc"></div><div class="cdtext"></div></div>
-                      <div class="bind"></div><div class="charges"></div><div class="kind"></div>`;
+                      <div class="bind"></div><div class="charges"></div><div class="kind"></div><i class="gcdbar"></i>`;
       el.onclick = () => onCellClick(r, c);
       gridEl.appendChild(el);
       cells[`${r},${c}`] = {
         el, img: el.querySelector('img'), cd: el.querySelector('.cdarc'), cdtext: el.querySelector('.cdtext'),
         bind: el.querySelector('.bind'), charges: el.querySelector('.charges'), kind: el.querySelector('.kind'),
+        gcd: el.querySelector('.gcdbar'),
       };
     }
   }
@@ -652,6 +658,14 @@ function renderGrid(g) {
       v.cdtext.textContent = '';
     }
     v.charges.textContent = c.maxCharges > 1 ? `x${c.charges}` : '';
+
+    const gcd = c.gcdRemaining || 0;
+    if (gcd > 0.05) {
+      v.gcd.style.display = 'block';
+      v.gcd.style.width = Math.min(100, (gcd / Math.max(0.1, c.gcdTotal || 2.5)) * 100) + '%';
+    } else {
+      v.gcd.style.display = 'none';
+    }
   }
 }
 
@@ -939,12 +953,12 @@ function buildGlobals(count) {
   for (let i = 0; i < count; i++) {
     const el = document.createElement('div');
     el.className = 'gbtn unbound';
-    el.innerHTML = `<img alt=""><div class="cdarc2"></div><div class="cdtext2"></div><div class="bind2"></div>`;
+    el.innerHTML = `<img alt=""><div class="cdarc2"></div><div class="cdtext2"></div><div class="bind2"></div><i class="gcdbar"></i>`;
     el.onclick = () => onGlobalClick(i);
     globalsEl.appendChild(el);
     gbtns.push({
       el, img: el.querySelector('img'), cd: el.querySelector('.cdarc2'),
-      txt: el.querySelector('.cdtext2'), bind: el.querySelector('.bind2'),
+      txt: el.querySelector('.cdtext2'), bind: el.querySelector('.bind2'), gcd: el.querySelector('.gcdbar'),
     });
   }
 }
@@ -985,6 +999,14 @@ function renderGlobals(list) {
     } else {
       v.cd.style.display = 'none';
       v.txt.style.display = 'none';
+    }
+
+    const gcd = c.gcdRemaining || 0;
+    if (gcd > 0.05) {
+      v.gcd.style.display = 'block';
+      v.gcd.style.width = Math.min(100, (gcd / Math.max(0.1, c.gcdTotal || 2.5)) * 100) + '%';
+    } else {
+      v.gcd.style.display = 'none';
     }
   });
 }

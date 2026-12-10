@@ -13,6 +13,8 @@ namespace CockpitBridge.Collectors;
 /// </summary>
 public sealed unsafe class GridCollector
 {
+    /// <summary>GCD 在 Lumina 里是 58，对应 Cooldowns 下标 57。</summary>
+    private const int GcdGroupIndex = 57;
     private readonly IDataManager dataManager;
     private readonly IPluginLog log;
     private Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Action>? actionSheet;
@@ -233,10 +235,12 @@ public sealed unsafe class GridCollector
             var adjustedId = slot->ApparentActionId != 0 ? slot->ApparentActionId : rawId;
             cell.ActionId = adjustedId;
 
-            // 冷却：原始 ID、替换后 ID、以及两者的冷却组（含 GCD 共用组）取剩余最长的那条。
-            // 这样「星极抽卡 → 灵极抽卡」这类替换技能、以及共用冷却的技能都能正确转圈。
+            // 冷却：原始 ID、替换后 ID、以及两者的冷却组取剩余最长。
+            // GCD（组 57）单独记录，前端画细线，不遮技能图标。
             var bestRemaining = 0.0;
             var bestTotal = 0.0;
+            var gcdRemaining = 0.0;
+            var gcdTotal = 0.0;
 
             void ConsiderAction(uint actionId)
             {
@@ -251,10 +255,23 @@ public sealed unsafe class GridCollector
 
             void ConsiderGroup(int group)
             {
-                if (groupCooldowns is not null
-                    && group >= 0
-                    && groupCooldowns.TryGetValue(group, out var detail)
-                    && detail.Remaining > bestRemaining)
+                if (groupCooldowns is null || group < 0 || !groupCooldowns.TryGetValue(group, out var detail))
+                {
+                    return;
+                }
+
+                if (group == GcdGroupIndex)
+                {
+                    if (detail.Remaining > gcdRemaining)
+                    {
+                        gcdRemaining = detail.Remaining;
+                        gcdTotal = detail.Total;
+                    }
+
+                    return;
+                }
+
+                if (detail.Remaining > bestRemaining)
                 {
                     bestRemaining = detail.Remaining;
                     bestTotal = detail.Total;
@@ -281,6 +298,12 @@ public sealed unsafe class GridCollector
             {
                 cell.CooldownRemaining = bestRemaining;
                 cell.CooldownTotal = bestTotal;
+            }
+
+            if (gcdRemaining > 0)
+            {
+                cell.GcdRemaining = gcdRemaining;
+                cell.GcdTotal = gcdTotal;
             }
 
             // ⚠ 危险区：以下 HotbarSlot 成员函数在 CS 7.58 下从插件调用会触发原生访问冲突，
