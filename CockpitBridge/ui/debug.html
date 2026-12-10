@@ -166,9 +166,15 @@
     position:absolute; left:0; bottom:0; height:2px; width:0%;
     background:var(--cy); opacity:.7; display:none;
   }
+  .chargebar {
+    position:absolute; left:0; bottom:0; height:3px; width:0%;
+    background:var(--am); display:none;
+  }
+  .charges { position:absolute; right:3px; top:1px; font-size:11px; color:var(--am); text-shadow:0 0 3px #000; }
 
   .bind { position:absolute; right:3px; bottom:1px; font-size:10px; color:#8fb3b9; text-shadow:0 0 3px #000; }
-  .charges { position:absolute; right:3px; top:1px; font-size:11px; color:var(--am); text-shadow:0 0 3px #000; }
+  .charges.full { color:#bfefff; font-weight:700; }
+  .charges.low { color:var(--rd); font-weight:700; }
   .kind { position:absolute; left:3px; top:1px; font-size:9px; color:#9fd0d6; text-shadow:0 0 3px #000; }
   .cell.unbound { border-style:dashed; border-color:#24363d; background:#070d10; }
   .cell.unbound::after {
@@ -666,14 +672,14 @@ function buildGrid(rows, cols) {
       el.className = 'cell unbound';
       el.dataset.row = r; el.dataset.col = c;
       el.innerHTML = `<div class="sq"><img alt="" /><div class="cdarc"></div><div class="cdtext"></div></div>
-                      <div class="bind"></div><div class="charges"></div><div class="kind"></div><i class="gcdbar"></i>
+                      <div class="bind"></div><div class="charges"></div><div class="kind"></div><i class="gcdbar"></i><i class="chargebar"></i>
                       <div class="stage2tag">引爆</div>`;
       el.onclick = () => onCellClick(r, c);
       gridEl.appendChild(el);
       cells[`${r},${c}`] = {
         el, img: el.querySelector('img'), cd: el.querySelector('.cdarc'), cdtext: el.querySelector('.cdtext'),
         bind: el.querySelector('.bind'), charges: el.querySelector('.charges'), kind: el.querySelector('.kind'),
-        gcd: el.querySelector('.gcdbar'),
+        gcd: el.querySelector('.gcdbar'), charge: el.querySelector('.chargebar'),
       };
     }
   }
@@ -749,7 +755,23 @@ function renderGrid(g) {
       v.cdtext.style.display = 'none';
       v.cdtext.textContent = '';
     }
-    v.charges.textContent = c.maxCharges > 1 ? `x${c.charges}` : '';
+    if (c.maxCharges > 1) {
+      v.charges.textContent = `x${c.charges}`;
+      v.charges.classList.toggle('full', c.charges >= c.maxCharges);
+      v.charges.classList.toggle('low', c.charges === 0);
+    } else {
+      v.charges.textContent = '';
+      v.charges.classList.remove('full', 'low');
+    }
+
+    // 还有层数：底边画"下一层"充能进度，不盖扇形
+    const charging = c.maxCharges > 1 && c.charges > 0 && c.chargeTotal > 0 && c.chargeRemaining > 0;
+    if (charging) {
+      v.charge.style.display = 'block';
+      v.charge.style.width = Math.min(100, (1 - c.chargeRemaining / c.chargeTotal) * 100) + '%';
+    } else {
+      v.charge.style.display = 'none';
+    }
 
     const gcd = c.gcdRemaining || 0;
     if (gcd > 0.05) {

@@ -175,6 +175,12 @@ public sealed class GridCellDto
 
     public double GcdTotal { get; set; }
 
+    /// <summary>充能技能：距离恢复下一层还剩的秒数；0 表示满层。</summary>
+    public double ChargeRemaining { get; set; }
+
+    /// <summary>充能技能：单层充能所需秒数。</summary>
+    public double ChargeTotal { get; set; }
+
     public int Charges { get; set; }
 
     public int MaxCharges { get; set; } = 1;

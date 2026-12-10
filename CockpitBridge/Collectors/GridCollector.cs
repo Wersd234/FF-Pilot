@@ -241,6 +241,51 @@ public sealed unsafe class GridCollector
             var transformed = adjustedId != 0 && adjustedId != rawId;
             cell.IsStage2 = transformed;
 
+            // —— 先读 Action 表：最大充能、单层充能时间、主冷却组 ——
+            var sheet = this.GetActionSheet();
+            var actionRow = sheet is null ? default : sheet.GetRow(adjustedId);
+            if (actionRow.RowId == 0 && sheet is not null && rawId != adjustedId)
+            {
+                actionRow = sheet.GetRow(rawId);
+            }
+
+            var maxCharges = actionRow.RowId != 0 ? Math.Max(1, (int)actionRow.MaxCharges) : 1;
+            var sheetPerCharge = actionRow.RowId != 0 ? actionRow.Recast100ms / 10.0 : 0.0;
+            var mainGroup = actionRow.RowId != 0 ? actionRow.CooldownGroup - 1 : -1;
+
+            cell.MaxCharges = maxCharges;
+            cell.Charges = maxCharges;
+            cell.ChargeTotal = sheetPerCharge;
+
+            // 充能技能：RecastDetail 记录的是整个池子的进度，据此反推层数与下一层剩余
+            if (maxCharges > 1 && mainGroup >= 0 && groupCooldowns is not null
+                && groupCooldowns.TryGetValue(mainGroup, out var chargeDetail))
+            {
+                var poolRemaining = Math.Max(0, chargeDetail.Remaining);
+                var poolSemantics = sheetPerCharge > 0 && chargeDetail.Total > sheetPerCharge * 1.5;
+                var perCharge = poolSemantics ? chargeDetail.Total / maxCharges : sheetPerCharge;
+
+                if (perCharge > 0.05)
+                {
+                    var missing = poolSemantics
+                        ? (int)Math.Ceiling(poolRemaining / perCharge - 0.001)
+                        : (poolRemaining > 0.05 ? 1 : 0);
+                    missing = Math.Clamp(missing, 0, maxCharges);
+
+                    cell.Charges = maxCharges - missing;
+                    if (missing > 0)
+                    {
+                        var mod = poolRemaining % perCharge;
+                        cell.ChargeRemaining = mod > 0.05 ? mod : perCharge;
+                    }
+
+                    cell.ChargeTotal = perCharge;
+                }
+            }
+
+            // 还有层数时，主冷却组不许画扇形（但 GCD 与其它附加锁照常）
+            var skipChargeGroup = maxCharges > 1 && cell.Charges > 0;
+
             var bestRemaining = 0.0;
             var bestTotal = 0.0;
             var gcdRemaining = 0.0;
@@ -248,6 +293,11 @@ public sealed unsafe class GridCollector
 
             void ConsiderAction(uint actionId)
             {
+                if (skipChargeGroup && actionId == adjustedId)
+                {
+                    return;
+                }
+
                 if (cooldowns is not null
                     && cooldowns.TryGetValue(actionId, out var direct)
                     && direct.Remaining > bestRemaining)
@@ -275,6 +325,11 @@ public sealed unsafe class GridCollector
                     return;
                 }
 
+                if (skipChargeGroup && group == mainGroup)
+                {
+                    return;
+                }
+
                 if (detail.Remaining > bestRemaining)
                 {
                     bestRemaining = detail.Remaining;
@@ -282,7 +337,6 @@ public sealed unsafe class GridCollector
                 }
             }
 
-            var sheet = this.GetActionSheet();
             var idsToCheck = transformed ? new[] { adjustedId } : new[] { rawId, adjustedId };
 
             foreach (var actionId in idsToCheck)
@@ -299,6 +353,13 @@ public sealed unsafe class GridCollector
                 ConsiderGroup(action.AdditionalCooldownGroup - 1);
             }
 
+            // 0 层时扇形显示"恢复到第 1 层的时间"，而不是整个池子（60s → 显示 30s）
+            if (maxCharges > 1 && cell.Charges == 0 && cell.ChargeRemaining > 0)
+            {
+                bestRemaining = cell.ChargeRemaining;
+                bestTotal = cell.ChargeTotal;
+            }
+
             if (bestRemaining > 0)
             {
                 cell.CooldownRemaining = bestRemaining;
@@ -311,40 +372,16 @@ public sealed unsafe class GridCollector
                 cell.GcdTotal = gcdTotal;
             }
 
-            // ⚠ 危险区：以下 HotbarSlot 成员函数在 CS 7.58 下从插件调用会触发原生访问冲突，
-            // 直接把 ffxiv_dx11.exe 打死（见 docs/07 §2.6 的崩溃栈）：
-            //   GetApparentIconRecastCharges() / IsSlotUsable() / IsActionHighlighted()
-            //   / GetSlotActionCooldownPercentage()
-            // 已全部移除。冷却/充能/Proc 改由 ActionManager 冷却组在后续版本实现，
-            // 在此之前这里只做纯字段读取（安全）。
-            cell.IsUsable = true;
             cell.IsProc = false;
-            cell.Charges = 1;
-            cell.MaxCharges = 1;
 
-            // 用 Action 表的字段判断「缺蓝」与「最大充能」，不调用任何成员函数
-            if (cell.ActionId != 0)
-            {
-                try
-                {
-                    var row = this.GetActionSheet()?.GetRow(cell.ActionId);
-                    if (row is { } action)
-                    {
-                        cell.MaxCharges = Math.Max(1, (int)action.MaxCharges);
+            // MP 不足灰化（PrimaryCostType == 1 视为 MP）；
+            // 充能技能只要还有层数就保持可用，0 层才算不可用
+            var mpShort = actionRow.RowId != 0
+                && actionRow.PrimaryCostType == 1
+                && actionRow.PrimaryCostValue > 0
+                && actionRow.PrimaryCostValue > player.CurrentMp;
 
-                        // PrimaryCostType == 1 视为 MP（其余类型如 GP/CP 不参与灰化）
-                        if (action.PrimaryCostType == 1 && action.PrimaryCostValue > 0
-                            && action.PrimaryCostValue > player.CurrentMp)
-                        {
-                            cell.IsUsable = false;
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    this.log.Debug($"[MS-HUD] Action 表查询失败 ({cell.ActionId}): {ex.Message}");
-                }
-            }
+            cell.IsUsable = !mpShort && (maxCharges <= 1 || cell.Charges > 0);
         }
         catch (Exception ex)
         {
