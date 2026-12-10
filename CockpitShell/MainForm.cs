@@ -40,6 +40,12 @@ public sealed class MainForm : Form
     private Point? lastPrimaryCursor;
     private bool anchorCursor;
 
+    /// <summary>把系统光标锁在主屏内，副屏触摸时就不再有"光标被拽下去"的动作。</summary>
+    private bool clipCursor;
+
+    private bool clipWarned;
+    private ToolStripMenuItem? clipMenuItem;
+
     public MainForm(string[] args)
     {
         this.args = args;
@@ -63,6 +69,10 @@ public sealed class MainForm : Form
         this.housekeeping.Tick += (_, _) => this.Housekeeping();
         this.cursorTracker.Tick += (_, _) => this.TrackCursor();
         this.Load += (_, _) => this.OnLoaded();
+
+        // 上次异常退出可能留下裁剪区，进程结束/启动时都清一次
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => this.ReleaseCursorClip();
+        this.ReleaseCursorClip();
     }
 
     protected override CreateParams CreateParams
@@ -93,6 +103,24 @@ public sealed class MainForm : Form
         var menu = new ContextMenuStrip();
         menu.Items.Add("重新加载页面", null, (_, _) => this.Navigate());
         menu.Items.Add("切换置顶", null, (_, _) => this.TopMost = !this.TopMost);
+
+        this.clipMenuItem = new ToolStripMenuItem("锁定鼠标在主屏") { CheckOnClick = true };
+        this.clipMenuItem.CheckedChanged += (_, _) =>
+        {
+            this.clipCursor = this.clipMenuItem.Checked;
+            if (this.clipCursor)
+            {
+                this.ApplyCursorClip();
+            }
+            else
+            {
+                this.ReleaseCursorClip();
+            }
+
+            Log($"clipCursor toggled -> {this.clipCursor}");
+        };
+        menu.Items.Add(this.clipMenuItem);
+
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("退出", null, (_, _) => this.Close());
         return menu;
@@ -185,9 +213,15 @@ public sealed class MainForm : Form
         this.WindowState = FormWindowState.Normal;
         this.FormBorderStyle = FormBorderStyle.None;
         this.Bounds = target.Bounds;
-        // 只有铺在非主屏上才做光标锚定，否则会和用户正常用鼠标打架
+        // 只有铺在非主屏上才做光标处理，否则会和用户正常用鼠标打架
         this.anchorCursor = !target.Primary;
-        Log($"applied (fullscreen): {this.Bounds} anchorCursor={this.anchorCursor}");
+        this.clipCursor = !target.Primary && !this.args.Contains("--no-clip", StringComparer.OrdinalIgnoreCase);
+        if (this.clipMenuItem is not null)
+        {
+            this.clipMenuItem.Checked = this.clipCursor;
+        }
+
+        Log($"applied (fullscreen): {this.Bounds} anchorCursor={this.anchorCursor} clipCursor={this.clipCursor}");
     }
 
     private async void InitializeWebViewAsync()
@@ -337,6 +371,12 @@ public sealed class MainForm : Form
     {
         this.HardenChildren();
 
+        // 其他程序（含游戏切鼠标模式时）可能改掉裁剪区，这里周期性重申
+        if (this.clipCursor)
+        {
+            this.ApplyCursorClip();
+        }
+
         // 桥接层还没起来时，页面会 404；每 2 秒重试一次
         if (!this.lastNavigationOk &&
             DateTime.UtcNow - this.lastNavigationAt > TimeSpan.FromSeconds(2))
@@ -345,10 +385,47 @@ public sealed class MainForm : Form
         }
     }
 
+    private void ApplyCursorClip()
+    {
+        var primary = Screen.PrimaryScreen;
+        if (primary is null)
+        {
+            return;
+        }
+
+        var bounds = primary.Bounds;
+        var rect = new RECT
+        {
+            Left = bounds.Left,
+            Top = bounds.Top,
+            Right = bounds.Right,
+            Bottom = bounds.Bottom,
+        };
+
+        if (!ClipCursor(ref rect) && !this.clipWarned)
+        {
+            this.clipWarned = true;
+            Log("ClipCursor failed");
+        }
+    }
+
+    private void ReleaseCursorClip()
+    {
+        try
+        {
+            ClipCursorReset(IntPtr.Zero);
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            this.ReleaseCursorClip();
             this.housekeeping.Dispose();
             this.cursorTracker.Dispose();
             this.tray.Visible = false;
@@ -367,6 +444,21 @@ public sealed class MainForm : Form
         public int X;
         public int Y;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool ClipCursor(ref RECT rect);
+
+    [DllImport("user32.dll", EntryPoint = "ClipCursor")]
+    private static extern bool ClipCursorReset(IntPtr rect);
 
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT point);
