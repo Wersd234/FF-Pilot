@@ -110,6 +110,9 @@ public sealed class GameActionExecutor
             case "target_nearest_enemy":
                 return this.TargetNearestEnemy(command);
 
+            case "use_limit_break":
+                return this.UseLimitBreak(command);
+
             case "target_focus":
             {
                 var current = this.targetManager.Target;
@@ -432,6 +435,57 @@ public sealed class GameActionExecutor
     /// - 已经选中敌人 → 按距离顺序切下一只，最后一只绕回第一只
     /// 只认 Combatant / BNpcPart，且要求可选中、存活、50 米内。
     /// </summary>
+    /// <summary>
+    /// 放极限技：动作 ID 由 LimitBreakController.GetActionId 按职业/等级算出来，
+    /// 因为治疗/TANK/DPS 的 LB 是不同 Action。
+    /// </summary>
+    private unsafe AckDto UseLimitBreak(CommandDto command)
+    {
+        var player = this.objectTable.LocalPlayer;
+        if (player is null)
+        {
+            return Ack(command, false, "not_in_game");
+        }
+
+        var controller = FFXIVClientStructs.FFXIV.Client.Game.UI.LimitBreakController.Instance();
+        var manager = ActionManager.Instance();
+        if (controller is null || manager is null)
+        {
+            return Ack(command, false, "not_in_game");
+        }
+
+        uint actionId;
+        try
+        {
+            actionId = controller->GetActionId(
+                (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)player.Address,
+                (byte)Math.Clamp((int)player.Level, 1, 100));
+        }
+        catch (Exception ex)
+        {
+            this.log.Debug($"[MS-HUD] LB GetActionId 失败: {ex.Message}");
+            return Ack(command, false, "no_lb");
+        }
+
+        if (actionId == 0)
+        {
+            return Ack(command, false, "no_lb");
+        }
+
+        var target = this.targetManager.Target ?? (IGameObject)player;
+        var used = manager->UseAction(
+            ActionType.Action,
+            actionId,
+            target.GameObjectId,
+            0,
+            ActionManager.UseActionMode.None,
+            0,
+            null);
+
+        this.log.Debug($"[MS-HUD] LB {actionId} -> {used}");
+        return Ack(command, used, used ? $"lb:{actionId}" : "exec_failed");
+    }
+
     private AckDto TargetNearestEnemy(CommandDto command)
     {
         var player = this.objectTable.LocalPlayer;

@@ -5,6 +5,7 @@ using System.Text.Json;
 using CockpitBridge.Collectors;
 using CockpitBridge.Dto;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 
 namespace CockpitBridge.Server;
 
@@ -25,6 +26,38 @@ public sealed class SnapshotBroadcaster
     private readonly PartyCollector party;
     private readonly GridCollector gridCollector;
     private readonly TargetCollector targetCollector;
+    /// <summary>极限技能量：纯字段读取（BarCount / CurrentUnits / BarUnits）。</summary>
+    private static unsafe LimitBreakDto? CollectLimitBreak()
+    {
+        try
+        {
+            var controller = LimitBreakController.Instance();
+            if (controller is null)
+            {
+                return null;
+            }
+
+            var bars = Math.Max(1, (int)controller->BarCount);
+            var barUnits = (int)controller->BarUnits;
+            var current = (int)controller->CurrentUnits;
+            var total = Math.Max(1, barUnits * bars);
+            var percent = Math.Clamp(current / (double)total, 0, 1);
+
+            return new LimitBreakDto
+            {
+                Current = current,
+                BarUnits = barUnits,
+                Bars = bars,
+                Percent = Math.Round(percent, 4),
+                Ready = percent >= 0.999,
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private readonly JobGaugeCollector gaugeCollector;
 
     /// <summary>由 Plugin 每帧写入，供前端/探针核对队伍来源。</summary>
@@ -115,6 +148,7 @@ public sealed class SnapshotBroadcaster
                 Focus = this.targetCollector.CollectFocus(),
                 Gauge = this.gaugeCollector.Collect(),
                 Diag = this.diag,
+                LimitBreak = CollectLimitBreak(),
             };
 
             var payload = JsonSerializer.Serialize(snapshot, JsonOptions);

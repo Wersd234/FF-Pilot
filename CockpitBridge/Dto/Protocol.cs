@@ -31,6 +31,27 @@ public sealed class SnapshotDto
 
     /// <summary>现场诊断：队伍人数 / buddy 人数 / 当前目标类型。</summary>
     public string Diag { get; set; } = string.Empty;
+
+    /// <summary>极限技能量。</summary>
+    public LimitBreakDto? LimitBreak { get; set; }
+}
+
+public sealed class LimitBreakDto
+{
+    /// <summary>当前能量单位。</summary>
+    public int Current { get; set; }
+
+    /// <summary>单段能量单位（Lumina 侧的原生值，仅用于换算）。</summary>
+    public int BarUnits { get; set; }
+
+    /// <summary>段数（通常 3）。</summary>
+    public int Bars { get; set; }
+
+    /// <summary>0..1 的总进度，前端据此画三段。</summary>
+    public double Percent { get; set; }
+
+    /// <summary>是否已满（可以放 LB3）。</summary>
+    public bool Ready { get; set; }
 }
 
 /// <summary>职业量谱的通用表示：由若干"段数/进度条/文本"组成，前端不认职业。</summary>
