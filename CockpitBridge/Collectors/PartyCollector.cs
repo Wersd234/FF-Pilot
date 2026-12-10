@@ -20,12 +20,15 @@ public sealed class PartyCollector
 
     private readonly IPartyList partyList;
     private readonly IObjectTable objectTable;
+    private readonly IDataManager dataManager;
     private readonly IPluginLog log;
+    private Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Status>? statusSheet;
 
-    public PartyCollector(IPartyList partyList, IObjectTable objectTable, IPluginLog log)
+    public PartyCollector(IPartyList partyList, IObjectTable objectTable, IDataManager dataManager, IPluginLog log)
     {
         this.partyList = partyList;
         this.objectTable = objectTable;
+        this.dataManager = dataManager;
         this.log = log;
     }
 
@@ -107,6 +110,7 @@ public sealed class PartyCollector
     {
         try
         {
+            var sheet = this.GetStatusSheet();
             int n = statuses.Length;
             for (int s = 0; s < n && dto.Statuses.Count < MaxStatuses; s++)
             {
@@ -116,13 +120,30 @@ public sealed class PartyCollector
                     continue;
                 }
 
+                uint iconId = 0;
+                string name = string.Empty;
+                try
+                {
+                    var row = sheet?.GetRow(st.StatusId);
+                    if (row is { } r)
+                    {
+                        iconId = r.Icon;
+                        name = r.Name.ToString();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    this.log.Debug($"[MS-HUD] Status 表查询失败 ({st.StatusId}): {ex.Message}");
+                }
+
                 dto.Statuses.Add(new StatusDto
                 {
                     Id = st.StatusId,
-                    IconId = 0, // M2 由 Lumina Status 表解析
+                    IconId = iconId,
+                    Name = name,
                     Remaining = st.RemainingTime,
                     Stacks = st.Param,
-                    IsDebuff = false, // 见 docs/07 Q：Status 表判定，M2 补
+                    IsDebuff = false, // Status 表没有直接的 debuff 标记，M4 再按 StatusCategory 判定
                 });
             }
         }
@@ -130,6 +151,25 @@ public sealed class PartyCollector
         {
             this.log.Debug($"[MS-HUD] 状态读取失败: {ex.Message}");
         }
+    }
+
+    private Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Status>? GetStatusSheet()
+    {
+        if (this.statusSheet is not null)
+        {
+            return this.statusSheet;
+        }
+
+        try
+        {
+            this.statusSheet = this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Status>();
+        }
+        catch (Exception ex)
+        {
+            this.log.Debug($"[MS-HUD] Status 表加载失败: {ex.Message}");
+        }
+
+        return this.statusSheet;
     }
 
     /// <summary>

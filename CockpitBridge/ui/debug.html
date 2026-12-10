@@ -78,15 +78,20 @@
   .ally .hpbar.warn > i { background:var(--am); }
   .ally .hpbar.crit > i { background:var(--rd); }
   .ally .hpbar > b { position:absolute; inset:0 auto 0 0; background:rgba(255,182,72,.5); }
-  .ally .row3 { display:flex; align-items:center; gap:6px; height:16px; min-width:0; }
-  .ally .mpbar { position:relative; width:56px; height:3px; background:#101a1e; flex:none; }
+  .ally .row3 { display:flex; align-items:center; gap:6px; height:20px; min-width:0; }
+  .ally .mpbar { position:relative; width:48px; height:3px; background:#101a1e; flex:none; }
   .ally .mpbar > i { position:absolute; inset:0 auto 0 0; background:#4aa8ff; }
   .ally .buffs { display:flex; gap:2px; overflow:hidden; }
   .ally .buff {
-    min-width:16px; height:16px; padding:0 2px; font-size:9px; flex:none;
-    display:flex; align-items:center; justify-content:center;
-    background:#13212a; border:1px solid #24363d; color:#9fd0d6;
+    position:relative; width:20px; height:20px; flex:none; overflow:hidden;
+    background:#13212a; border:1px solid #24363d;
   }
+  .ally .buff img { width:100%; height:100%; object-fit:cover; display:block; }
+  .ally .buff b {
+    position:absolute; right:0; bottom:-2px; font-size:8px; font-weight:700; color:#fff;
+    text-shadow:0 0 2px #000, 0 0 3px #000; line-height:1;
+  }
+  .ally .buff.noicon::after { content:""; }
 
   /* ---------- weapon grid ---------- */
   #grid-wrap { flex:1; min-height:0; padding:4px; display:flex; }
@@ -281,9 +286,11 @@ function renderParty(s) {
     const mp = pct(m.mp, m.maxMp);
     const sel = m.entityId === p.targetEntityId;
     const band = hp > 70 ? 'ok' : hp > 30 ? 'warn' : 'crit';
-    const buffs = (m.statuses || []).slice(0, 5).map(st => {
+    const buffs = (m.statuses || []).slice(0, 8).map(st => {
       const t = st.remaining > 0 ? Math.round(st.remaining) : '∞';
-      return `<span class="buff" title="status ${st.id}">${t}</span>`;
+      const title = `${st.name || ('status ' + st.id)}${st.stacks ? ' x' + st.stacks : ''}`;
+      const img = st.iconId ? `<img src="/api/icon/${st.iconId}.png" alt="">` : '';
+      return `<span class="buff ${st.iconId ? '' : 'noicon'}" title="${esc(title)}">${img}<b>${t}</b></span>`;
     }).join('');
 
     return `<div class="ally ${sel ? 'sel' : ''} ${m.isDead ? 'dead' : ''}" data-id="${m.entityId}">
@@ -453,6 +460,15 @@ function setRowTargetingUI(on) {
   b.dataset.on = on ? '1' : '0';
   b.textContent = `行指向: ${on ? 'ON' : 'OFF'}`;
   b.classList.toggle('on', !!on);
+}
+
+/* ---------------- host bridge（外壳里才存在） ---------------- */
+const hostBridge = (window.chrome && window.chrome.webview) ? window.chrome.webview : null;
+function hostMsg(m) { try { if (hostBridge) hostBridge.postMessage(m); } catch (e) { } }
+if (hostBridge) {
+  document.addEventListener('pointerdown', () => hostMsg('touch_start'), true);
+  document.addEventListener('pointerup', () => hostMsg('touch_end'), true);
+  document.addEventListener('pointercancel', () => hostMsg('touch_end'), true);
 }
 
 connect();

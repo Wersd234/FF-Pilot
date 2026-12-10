@@ -25,6 +25,7 @@ public sealed class Plugin : IDalamudPlugin
         ITargetManager targetManager,
         IPlayerState playerState,
         ICondition condition,
+        IDataManager dataManager,
         ITextureProvider textureProvider,
         ITextureReadbackProvider textureReadbackProvider)
     {
@@ -35,7 +36,7 @@ public sealed class Plugin : IDalamudPlugin
         this.configuration.Initialize(pluginInterface);
 
         var self = new SelfCollector(objectTable, targetManager, playerState, condition);
-        var party = new PartyCollector(partyList, objectTable, log);
+        var party = new PartyCollector(partyList, objectTable, dataManager, log);
         var grid = new GridCollector(log);
 
         var executor = new GameActionExecutor(

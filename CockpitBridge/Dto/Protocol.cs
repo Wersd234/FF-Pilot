@@ -138,6 +138,8 @@ public sealed class StatusDto
 
     public uint IconId { get; set; }
 
+    public string Name { get; set; } = string.Empty;
+
     public float Remaining { get; set; }
 
     public int Stacks { get; set; }

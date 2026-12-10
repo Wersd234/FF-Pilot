@@ -34,6 +34,7 @@ public sealed class MainForm : Form
     private WebView2Control? web;
     private bool lastNavigationOk;
     private DateTime lastNavigationAt = DateTime.MinValue;
+    private Point? savedCursor;
 
     public MainForm(string[] args)
     {
@@ -187,6 +188,9 @@ public sealed class MainForm : Form
                 }
             };
 
+            // 触摸会把系统光标拽到副屏，页面报告 touch_start/touch_end 时把光标弹回原位
+            this.web.CoreWebView2.WebMessageReceived += this.OnWebMessage;
+
             this.Navigate();
         }
         catch (Exception ex)
@@ -197,6 +201,43 @@ public sealed class MainForm : Form
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
             this.Close();
+        }
+    }
+
+    /// <summary>
+    /// 页面通过 window.chrome.webview.postMessage 通知触摸开始/结束。
+    /// 系统的触摸输入会把光标移到触点，这里在抬手后把它弹回原处。
+    /// </summary>
+    private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        string text;
+        try
+        {
+            text = e.TryGetWebMessageAsString();
+        }
+        catch
+        {
+            return;
+        }
+
+        switch (text)
+        {
+            case "touch_start":
+                if (GetCursorPos(out var current))
+                {
+                    this.savedCursor = new Point(current.X, current.Y);
+                }
+
+                break;
+
+            case "touch_end":
+                if (this.savedCursor is { } saved)
+                {
+                    this.savedCursor = null;
+                    SetCursorPos(saved.X, saved.Y);
+                }
+
+                break;
         }
     }
 
@@ -285,6 +326,19 @@ public sealed class MainForm : Form
     }
 
     private delegate bool EnumWindowsProc(IntPtr handle, IntPtr param);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT point);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
 
     [DllImport("user32.dll")]
     private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr param);
