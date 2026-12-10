@@ -22,6 +22,10 @@
 
 ## M1 · 通信骨架与队友数据
 
+> **状态（2026-12-10）**：代码已交付并通过 `dotnet build`（0 警告 0 错误），**待实机验收**。
+> 已实现：工程/清单、配置持久化、`LocalBridgeServer`（手写 HTTP/WS，仅 127.0.0.1）、`PartyCollector`（含护盾）、`SelfCollector`、`GameActionExecutor`（target_member / clear_target / target_focus）、20Hz 推送 + 变化检测 + 500ms 心跳、`ui/debug.html`。
+> 未包含（按计划推迟）：网格绑定解析（M2）、图标服务（M2）、LB 数值（M2）。
+
 **目标**：打通「游戏 → 插件 → WS → 浏览器」的数据链路，并且能反向切目标。
 
 | 任务 | 产出 |

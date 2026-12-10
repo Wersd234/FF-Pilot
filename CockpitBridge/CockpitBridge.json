@@ -1,0 +1,14 @@
+{
+  "Author": "Wersd234",
+  "Name": "MS-HUD Cockpit Bridge",
+  "Punchline": "FF14 外接高达驾驶舱副屏的本地桥接层",
+  "Description": "为 Project MS-HUD 提供本地 WebSocket/HTTP 桥：以 20Hz 推送队伍与网格状态，并把副屏上的单次触控转发为一次原生指令。仅监听 127.0.0.1。",
+  "ApplicableVersion": "any",
+  "Tags": [
+    "ui",
+    "hud",
+    "utility"
+  ],
+  "RepoUrl": "https://github.com/Wersd234/FF-Pilot",
+  "LoadPriority": 0
+}

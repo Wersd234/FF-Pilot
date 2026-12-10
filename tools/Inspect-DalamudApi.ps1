@@ -1,20 +1,24 @@
 ﻿<#
 .SYNOPSIS
-    离线读取本机已安装 Dalamud / FFXIVClientStructs 的真实 API 签名。
+    离线读取本机已安装 Dalamud / FFXIVClientStructs / Lumina 的真实 API 签名。
 
 .DESCRIPTION
-    M0 阶段用于替代「打开 IDE 手动翻元数据」，直接回答 docs/02-engineering.md §9 的待核实项。
+    用于替代「打开 IDE 手动翻元数据」，直接回答 docs/02-engineering.md 的待核实项。
     依赖 Dalamud 自带的 Mono.Cecil.dll，不需要 .NET SDK、不需要联网、不需要启动游戏。
 
 .EXAMPLE
-    .\Inspect-DalamudApi.ps1 -TypePattern 'IPlayerState','IObjectTable','ITargetManager','IPartyList','IPartyMember'
+    .\Inspect-DalamudApi.ps1 -TypePattern 'IPlayerState','IObjectTable','IFramework'
 
 .EXAMPLE
-    .\Inspect-DalamudApi.ps1 -MemberPattern 'ShieldValue','ExecuteSlot','GetRecastGroupDetail','GetRawImage'
+    .\Inspect-DalamudApi.ps1 -Assembly 'Lumina.Excel.dll' -TypePattern 'Sheets.ClassJob','Sheets.Status'
+
+.EXAMPLE
+    .\Inspect-DalamudApi.ps1 -MemberPattern 'ShieldValue','ExecuteSlotById','IsActionHighlighted'
 #>
 [CmdletBinding()]
 param(
     [string]$HooksPath = "$env:APPDATA\XIVLauncherCN\addon\Hooks",
+    [string[]]$Assembly = @('Dalamud.dll', 'FFXIVClientStructs.dll'),
     [string[]]$TypePattern = @(),
     [string[]]$MemberPattern = @(),
     [int]$MaxMembers = 60,
@@ -34,20 +38,22 @@ function Resolve-HooksDir([string]$root) {
 }
 
 $dir = Resolve-HooksDir $HooksPath
-Write-Host "== Hooks: $dir"
+Write-Host "== Hooks: $dir" -ForegroundColor DarkGray
 
 Add-Type -Path (Join-Path $dir 'Mono.Cecil.dll')
-$md = [Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $dir 'Dalamud.dll'))
-$mc = [Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $dir 'FFXIVClientStructs.dll'))
 
-Write-Host "== Dalamud.dll       : $($md.Assembly.Name.Version)"
-Write-Host "== FFXIVClientStructs: $($mc.Assembly.Name.Version)"
+$mods = @()
+foreach ($a in $Assembly) {
+    $path = Join-Path $dir $a
+    if (-not (Test-Path $path)) { Write-Host "!! 缺少程序集 $a" -ForegroundColor Yellow; continue }
+    $mods += [Mono.Cecil.ModuleDefinition]::ReadModule($path)
+    $v = $mods[-1].Assembly.Name.Version
+    Write-Host ("== {0,-24} {1}" -f $a, $v) -ForegroundColor DarkGray
+}
 Write-Host ""
 
 function Format-Sig($m) {
-    $ps = @($m.Parameters | ForEach-Object {
-        "$($_.ParameterType.FullName) $($_.Name)"
-    }) -join ', '
+    $ps = @($m.Parameters | ForEach-Object { "$($_.ParameterType.FullName) $($_.Name)" }) -join ', '
     $s = "$($m.ReturnType.FullName) $($m.Name)($ps)"
     if ($s.Length -gt $script:MaxLine) { $s = $s.Substring(0, $script:MaxLine) + '…' }
     return $s
@@ -55,34 +61,29 @@ function Format-Sig($m) {
 
 function Dump-Type($type) {
     Write-Host ("TYPE  {0}" -f $type.FullName) -ForegroundColor Cyan
-    $props = @($type.Properties | Where-Object { $_.GetMethod -and $_.GetMethod.IsPublic })
-    $meths = @($type.Methods | Where-Object { $_.IsPublic -and -not $_.IsGetter -and -not $_.IsSetter })
-    $flds  = @($type.Fields  | Where-Object { $_.IsPublic })
-
-    foreach ($p in $props) {
+    foreach ($p in @($type.Properties | Where-Object { $_.GetMethod -and $_.GetMethod.IsPublic })) {
         $acc = @()
         if ($p.GetMethod -and $p.GetMethod.IsPublic) { $acc += 'get' }
         if ($p.SetMethod -and $p.SetMethod.IsPublic) { $acc += 'set' }
         Write-Host ("  prop {0,-6} {1} {2}" -f ($acc -join '/'), $p.PropertyType.FullName, $p.Name)
     }
-    foreach ($m in ($meths | Select-Object -First $script:MaxMembers)) {
+    foreach ($m in (@($type.Methods | Where-Object { $_.IsPublic -and -not $_.IsGetter -and -not $_.IsSetter }) | Select-Object -First $script:MaxMembers)) {
         Write-Host ("  meth " + (Format-Sig $m))
     }
-    foreach ($f in ($flds | Select-Object -First $script:MaxMembers)) {
+    foreach ($f in (@($type.Fields | Where-Object { $_.IsPublic }) | Select-Object -First $script:MaxMembers)) {
         Write-Host ("  fld  {0} {1}" -f $f.FieldType.FullName, $f.Name)
     }
     Write-Host ""
 }
 
-$allTypes = @(@($md.GetTypes()) + @($mc.GetTypes()))
+$allTypes = @()
+foreach ($m in $mods) { $allTypes += @($m.GetTypes()) }
 
-if ($TypePattern.Count -gt 0) {
-    foreach ($pat in $TypePattern) {
-        $rx = [regex]::Escape($pat)
-        $hits = $allTypes | Where-Object { $_.FullName -match $rx } | Select-Object -First 6
-        if (-not $hits) { Write-Host "!! 没有类型匹配 '$pat'" -ForegroundColor Yellow; Write-Host '' ; continue }
-        foreach ($t in $hits) { Dump-Type $t }
-    }
+foreach ($pat in $TypePattern) {
+    $rx = [regex]::Escape($pat)
+    $hits = @($allTypes | Where-Object { $_.FullName -match $rx } | Select-Object -First 6)
+    if ($hits.Count -eq 0) { Write-Host "!! 没有类型匹配 '$pat'" -ForegroundColor Yellow; Write-Host ''; continue }
+    foreach ($t in $hits) { Dump-Type $t }
 }
 
 if ($MemberPattern.Count -gt 0) {
@@ -95,7 +96,7 @@ if ($MemberPattern.Count -gt 0) {
             $mh = @($t.Methods | Where-Object { $_.IsPublic -and $_.Name -like "*$pat*" })
             $ph = @($t.Properties | Where-Object { $_.Name -like "*$pat*" })
             $fh = @($t.Fields | Where-Object { $_.IsPublic -and $_.Name -like "*$pat*" })
-            if (-not ($mh.Count + $ph.Count + $fh.Count)) { continue }
+            if (($mh.Count + $ph.Count + $fh.Count) -eq 0) { continue }
             $found = $true
             Write-Host ("  {0}" -f $t.FullName) -ForegroundColor DarkGray
             foreach ($p in $ph) { Write-Host ("    prop {0} {1}" -f $p.PropertyType.FullName, $p.Name) }
@@ -107,4 +108,4 @@ if ($MemberPattern.Count -gt 0) {
 }
 
 Write-Host ""
-Write-Host "== 完成：以上签名来自本机实际安装的程序集，可直接用于工程编码 ==" -ForegroundColor Green
+Write-Host "== 完成：以上签名来自本机实际安装的程序集 ==" -ForegroundColor Green

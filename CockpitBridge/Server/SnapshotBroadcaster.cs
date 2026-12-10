@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Text.Json;
+using CockpitBridge.Collectors;
+using CockpitBridge.Dto;
+using Dalamud.Plugin.Services;
+
+namespace CockpitBridge.Server;
+
+/// <summary>
+/// 20Hz 快照推送：节流 + 变化检测 + 500ms 强制心跳。
+/// 必须只在 framework 线程调用。
+/// </summary>
+public sealed class SnapshotBroadcaster
+{
+    private const long HeartbeatMs = 500;
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
+
+    private readonly SelfCollector self;
+    private readonly PartyCollector party;
+    private readonly LocalBridgeServer server;
+    private readonly Configuration config;
+    private readonly IPluginLog log;
+
+    private readonly PlayerDto player = new();
+    private readonly List<PartyMemberDto> partyBuffer = new();
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+
+    private long lastPushMs;
+    private long lastForcedMs;
+    private string lastPayload = string.Empty;
+
+    public SnapshotBroadcaster(
+        SelfCollector self,
+        PartyCollector party,
+        LocalBridgeServer server,
+        Configuration config,
+        IPluginLog log)
+    {
+        this.self = self;
+        this.party = party;
+        this.server = server;
+        this.config = config;
+        this.log = log;
+    }
+
+    public string BuildHello()
+    {
+        var hello = new HelloDto
+        {
+            InGame = this.self.IsLoaded,
+            Timestamp = Now(),
+            Grid = new GridInfoDto
+            {
+                Rows = this.config.GridRows,
+                Cols = this.config.GridCols,
+                Bound = this.config.Bindings.Count,
+                RowTargeting = this.config.RowTargeting,
+            },
+        };
+        return JsonSerializer.Serialize(hello, JsonOptions);
+    }
+
+    public void OnFrameworkUpdate()
+    {
+        try
+        {
+            if (!this.self.IsLoaded)
+            {
+                return;
+            }
+
+            var now = this.clock.ElapsedMilliseconds;
+            var interval = Math.Max(10, this.config.PushIntervalMs);
+            if (now - this.lastPushMs < interval)
+            {
+                return;
+            }
+
+            this.lastPushMs = now;
+
+            this.self.Collect(this.player);
+            this.party.Collect(this.player, this.partyBuffer);
+
+            var snapshot = new SnapshotDto
+            {
+                Timestamp = Now(),
+                InCombat = this.self.InCombat,
+                Player = this.player,
+                Party = this.partyBuffer,
+            };
+
+            var payload = JsonSerializer.Serialize(snapshot, JsonOptions);
+            var force = now - this.lastForcedMs >= HeartbeatMs;
+            if (!force && payload == this.lastPayload)
+            {
+                return;
+            }
+
+            this.lastPayload = payload;
+            this.lastForcedMs = now;
+            this.server.Broadcast(payload);
+        }
+        catch (Exception ex)
+        {
+            // 绝不让异常冒泡进游戏主循环
+            this.log.Debug($"[MS-HUD] 快照推送异常: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+}

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>MS-HUD · Bridge Debug</title>
+<style>
+  :root { --bg:#05080a; --panel:#0b1114; --line:#1d2b31; --cy:#35f0e0; --gr:#43ff9b; --am:#ffb648; --rd:#ff3b47; --tx:#cfe3e6; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--tx); font:14px/1.5 "Consolas","Cascadia Mono",monospace; }
+  header { display:flex; gap:16px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--line); }
+  #dot { width:10px; height:10px; border-radius:50%; background:#555; }
+  #dot.on { background:var(--gr); box-shadow:0 0 8px var(--gr); }
+  #dot.lost { background:var(--rd); }
+  main { display:grid; grid-template-columns: 1fr 320px; gap:12px; padding:12px; }
+  .panel { border:1px solid var(--line); background:var(--panel); padding:10px; }
+  h2 { font-size:12px; letter-spacing:.16em; color:#7f9aa1; margin:0 0 8px; text-transform:uppercase; }
+  table { width:100%; border-collapse:collapse; }
+  td { padding:5px 6px; border-bottom:1px solid #10191d; vertical-align:middle; }
+  tr.row { cursor:pointer; }
+  tr.row:hover { background:#101a1f; }
+  tr.sel { outline:1px solid var(--cy); outline-offset:-1px; }
+  .bar { position:relative; height:9px; background:#101a1e; min-width:120px; }
+  .bar > i { position:absolute; inset:0 auto 0 0; background:var(--gr); }
+  .bar > b { position:absolute; inset:0 auto 0 0; background:rgba(255,182,72,.55); }
+  .job { display:inline-block; min-width:44px; text-align:center; padding:1px 6px; font-weight:700; border:1px solid; }
+  .TANK { color:#4aa8ff; border-color:#4aa8ff; }
+  .HEALER { color:#43ff9b; border-color:#43ff9b; }
+  .DPS { color:#ff3b47; border-color:#ff3b47; }
+  .UNKNOWN { color:#888; border-color:#888; }
+  .dead { opacity:.55; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  button { background:#121b20; color:var(--tx); border:1px solid var(--line); padding:6px 10px; cursor:pointer; font:inherit; }
+  button:hover { border-color:var(--cy); color:var(--cy); }
+  #log { height:220px; overflow:auto; font-size:12px; color:#8fb3b9; white-space:pre-wrap; }
+  .kv { display:flex; justify-content:space-between; border-bottom:1px solid #10191d; padding:3px 0; }
+  .muted { color:#6d868c; }
+</style>
+</head>
+<body>
+<header>
+  <span id="dot"></span>
+  <strong>MS-HUD // BRIDGE DEBUG</strong>
+  <span class="muted" id="status">connecting…</span>
+  <span style="flex:1"></span>
+  <button id="btn-clear">CLEAR TARGET</button>
+  <button id="btn-focus">FOCUS</button>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Party (20Hz)</h2>
+    <table>
+      <thead><tr class="muted"><td>#</td><td>JOB</td><td>NAME</td><td style="width:38%">HP</td><td class="num">HP</td><td class="num">MP</td><td>STATUS</td></tr></thead>
+      <tbody id="party"></tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Self</h2>
+    <div id="self"></div>
+    <h2 style="margin-top:14px">Wire</h2>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script>
+const dot = document.getElementById('dot');
+const statusEl = document.getElementById('status');
+const partyEl = document.getElementById('party');
+const selfEl = document.getElementById('self');
+const logEl = document.getElementById('log');
+
+const log = (m) => {
+  const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  logEl.textContent = `[${t}] ${m}\n` + logEl.textContent;
+  if (logEl.textContent.length > 8000) logEl.textContent = logEl.textContent.slice(0, 8000);
+};
+
+let ws = null;
+let seqId = 1;
+let selectedEntity = 0;
+let backoff = 250;
+
+function connect() {
+  const port = location.port || 37990;
+  ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  ws.onopen = () => { backoff = 250; dot.className = 'on'; statusEl.textContent = 'online'; log('WS connected'); };
+  ws.onclose = () => {
+    dot.className = 'lost'; statusEl.textContent = `lost · retry ${backoff}ms`;
+    setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 4000);
+  };
+  ws.onerror = () => log('WS error');
+  ws.onmessage = (e) => {
+    let msg; try { msg = JSON.parse(e.data); } catch { return; }
+    if (msg.type === 'state_snapshot') render(msg);
+    else if (msg.type === 'hello') log(`hello: apiLevel=${msg.apiLevel} inGame=${msg.inGame} grid=${msg.grid?.rows}x${msg.grid?.cols} bound=${msg.grid?.bound}`);
+    else if (msg.type === 'ack') {
+      log(`ack #${msg.id} ok=${msg.ok}${msg.reason ? ' reason=' + msg.reason : ''}`);
+      if (!msg.ok) flashDeny(msg.reason);
+    }
+  };
+}
+
+function flashDeny(reason) {
+  document.body.animate([{ filter: 'none' }, { filter: 'saturate(2) hue-rotate(-20deg)' }, { filter: 'none' }], 220);
+}
+
+function send(obj) {
+  if (!ws || ws.readyState !== 1) return;
+  obj.id = seqId++;
+  ws.send(JSON.stringify(obj));
+  return obj.id;
+}
+
+function pct(a, b) { return b > 0 ? Math.max(0, Math.min(100, (a / b) * 100)) : 0; }
+
+function render(s) {
+  const p = s.player || {};
+  selfEl.innerHTML = [
+    ['name', esc(p.name)], ['job', `${p.jobAbbr} / ${p.role} Lv${p.level}`],
+    ['hp', `${p.currentHp} / ${p.maxHp}`], ['mp', `${p.currentMp} / ${p.maxMp}`],
+    ['target', p.targetEntityId || '—'], ['focus', p.focusEntityId || '—'],
+    ['inCombat', s.inCombat], ['t', new Date(s.timestamp).toLocaleTimeString('zh-CN', { hour12: false })]
+  ].map(([k, v]) => `<div class="kv"><span class="muted">${k}</span><span>${v}</span></div>`).join('');
+
+  const rows = (s.party || []).map(m => {
+    const hp = pct(m.hp, m.maxHp);
+    const sel = m.entityId === p.targetEntityId;
+    return `<tr class="row ${sel ? 'sel' : ''} ${m.isDead ? 'dead' : ''}" data-id="${m.entityId}">
+      <td class="muted">${m.index}</td>
+      <td><span class="job ${m.role}">${m.jobAbbr}</span></td>
+      <td>${esc(m.name)}${m.isDead ? ' <span style="color:var(--rd)">DOWN</span>' : ''}</td>
+      <td><div class="bar"><i style="width:${hp}%"></i>${m.shieldPct ? `<b style="width:${Math.min(100, hp + m.shieldPct)}%"></b>` : ''}</div></td>
+      <td class="num">${m.hp}</td>
+      <td class="num">${m.mp}</td>
+      <td class="muted">${(m.statuses || []).slice(0, 3).map(st => `${st.id}(${Math.round(st.remaining)}s)`).join(' ')}</td>
+    </tr>`;
+  }).join('');
+
+  partyEl.innerHTML = rows;
+  partyEl.querySelectorAll('tr.row').forEach(tr => {
+    tr.onclick = () => {
+      const id = Number(tr.dataset.id);
+      selectedEntity = id;
+      send({ type: 'target_member', entityId: id });
+    };
+  });
+}
+
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+document.getElementById('btn-clear').onclick = () => send({ type: 'clear_target' });
+document.getElementById('btn-focus').onclick = () => send({ type: 'target_focus' });
+
+connect();
+</script>
+</body>
+</html>

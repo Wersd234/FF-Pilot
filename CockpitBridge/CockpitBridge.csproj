@@ -1,0 +1,26 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+
+  <PropertyGroup>
+    <AssemblyName>CockpitBridge</AssemblyName>
+    <RootNamespace>CockpitBridge</RootNamespace>
+    <Version>0.1.0</Version>
+    <Authors>Wersd234</Authors>
+    <Description>MS-HUD cockpit bridge: local WebSocket/HTTP for the second-screen HUD.</Description>
+  </PropertyGroup>
+
+  <!--
+    Dalamud.NET.Sdk 默认只认 %APPDATA%\XIVLauncher\addon\Hooks\dev\，
+    而 XIVLauncherCN（国服/CN 启动器）装在 %APPDATA%\XIVLauncherCN\ 下。
+    这里做一次回退：只有默认路径不存在、且 CN 路径存在时才覆盖。
+  -->
+  <PropertyGroup Condition="!Exists('$(DalamudLibPath)') And Exists('$(appdata)\XIVLauncherCN\addon\Hooks\dev\')">
+    <DalamudLibPath>$(appdata)\XIVLauncherCN\addon\Hooks\dev\</DalamudLibPath>
+  </PropertyGroup>
+
+  <!-- SDK 设了 EnableDefaultNoneItems=false，前端产物与清单必须显式包含 -->
+  <ItemGroup>
+    <None Include="CockpitBridge.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

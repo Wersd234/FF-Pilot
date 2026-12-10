@@ -1,0 +1,66 @@
+using System;
+using CockpitBridge.Collectors;
+using CockpitBridge.Executors;
+using CockpitBridge.Server;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+
+namespace CockpitBridge;
+
+public sealed class Plugin : IDalamudPlugin
+{
+    private readonly Configuration configuration;
+    private readonly LocalBridgeServer server;
+    private readonly SnapshotBroadcaster broadcaster;
+    private readonly IFramework framework;
+    private readonly IPluginLog log;
+
+    public Plugin(
+        IDalamudPluginInterface pluginInterface,
+        IFramework framework,
+        IPluginLog log,
+        IPartyList partyList,
+        IObjectTable objectTable,
+        ITargetManager targetManager,
+        IPlayerState playerState,
+        ICondition condition)
+    {
+        this.framework = framework;
+        this.log = log;
+
+        this.configuration = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        this.configuration.Initialize(pluginInterface);
+
+        var self = new SelfCollector(objectTable, targetManager, playerState, condition);
+        var party = new PartyCollector(partyList, log);
+        var executor = new GameActionExecutor(framework, objectTable, targetManager, log);
+
+        this.server = new LocalBridgeServer(this.configuration.Port, log);
+        if (this.server.Port != this.configuration.Port)
+        {
+            this.log.Information($"[MS-HUD] 端口 {this.configuration.Port} 被占用，改用 {this.server.Port}");
+            this.configuration.Port = this.server.Port;
+            this.configuration.Save();
+        }
+
+        this.broadcaster = new SnapshotBroadcaster(self, party, this.server, this.configuration, log);
+        this.server.Handler = executor.HandleAsync;
+        this.server.HelloProvider = this.broadcaster.BuildHello;
+        this.server.Start();
+
+        this.framework.Update += this.OnFrameworkUpdate;
+
+        this.log.Information($"[MS-HUD] Bridge 已启动: http://127.0.0.1:{this.server.Port}/ui/debug.html");
+    }
+
+    public string Name => "MS-HUD Cockpit Bridge";
+
+    private void OnFrameworkUpdate(IFramework framework) => this.broadcaster.OnFrameworkUpdate();
+
+    public void Dispose()
+    {
+        this.framework.Update -= this.OnFrameworkUpdate;
+        this.server.Dispose();
+        this.log.Information("[MS-HUD] Bridge 已停止");
+    }
+}

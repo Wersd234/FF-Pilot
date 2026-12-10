@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using CockpitBridge.Dto;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Game.ClientState.Party;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.Character;
+
+namespace CockpitBridge.Collectors;
+
+/// <summary>
+/// 队伍采集：严格按游戏内队伍顺序输出 8 行，未组队时回退为"只有自己"的一行。
+/// 只读，必须运行在 framework 线程。
+/// </summary>
+public sealed class PartyCollector
+{
+    private const int MaxRows = 8;
+    private const int MaxStatuses = 12;
+
+    private readonly IPartyList partyList;
+    private readonly IPluginLog log;
+
+    public PartyCollector(IPartyList partyList, IPluginLog log)
+    {
+        this.partyList = partyList;
+        this.log = log;
+    }
+
+    public void Collect(PlayerDto player, List<PartyMemberDto> output)
+    {
+        output.Clear();
+
+        int count = this.partyList.Length;
+        if (count <= 0)
+        {
+            // 单人 / 未组队：仍然给前端一行，避免左舱空白
+            output.Add(new PartyMemberDto
+            {
+                Index = 0,
+                EntityId = player.EntityId,
+                Name = player.Name,
+                JobAbbr = player.JobAbbr,
+                Role = player.Role,
+                Level = player.Level,
+                Hp = player.CurrentHp,
+                MaxHp = player.MaxHp,
+                Mp = player.CurrentMp,
+                MaxMp = player.MaxMp,
+                IsDead = player.IsDead,
+                InParty = false,
+            });
+            return;
+        }
+
+        for (int i = 0; i < count && i < MaxRows; i++)
+        {
+            var member = this.partyList[i];
+            if (member is null)
+            {
+                continue;
+            }
+
+            var (abbr, role) = JobInfo.Get(member.ClassJob.RowId);
+
+            var dto = new PartyMemberDto
+            {
+                Index = i,
+                EntityId = member.EntityId,
+                Name = member.Name.TextValue,
+                JobAbbr = abbr,
+                Role = role,
+                Level = member.Level,
+                Hp = member.CurrentHP,
+                MaxHp = member.MaxHP,
+                Mp = member.CurrentMP,
+                MaxMp = member.MaxMP,
+                IsDead = member.CurrentHP == 0,
+                InParty = true,
+                ShieldPct = ReadShield(member.GameObject),
+            };
+
+            this.CollectStatuses(member, dto);
+            output.Add(dto);
+        }
+    }
+
+    private void CollectStatuses(IPartyMember member, PartyMemberDto dto)
+    {
+        try
+        {
+            var statuses = member.Statuses;
+            int n = statuses.Length;
+            for (int s = 0; s < n && dto.Statuses.Count < MaxStatuses; s++)
+            {
+                var st = statuses[s];
+                if (st is null || st.StatusId == 0)
+                {
+                    continue;
+                }
+
+                dto.Statuses.Add(new StatusDto
+                {
+                    Id = st.StatusId,
+                    IconId = 0, // M2 由 Lumina Status 表解析
+                    Remaining = st.RemainingTime,
+                    Stacks = st.Param,
+                    IsDebuff = false, // 见 docs/07 Q：Status 表判定，M2 补
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            this.log.Debug($"[MS-HUD] 状态读取失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 护盾百分比。取自 FFXIVClientStructs 的 Character.ShieldValue（byte，即 0–100）。
+    /// 失败一律返回 0，不让 UI 层担风险。
+    /// </summary>
+    private static unsafe int ReadShield(IGameObject? gameObject)
+    {
+        if (gameObject is null || gameObject.Address == IntPtr.Zero)
+        {
+            return 0;
+        }
+
+        try
+        {
+            var character = (Character*)gameObject.Address;
+            return character->ShieldValue;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+}

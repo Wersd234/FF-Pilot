@@ -124,3 +124,24 @@ FF-Pilot/
 3. ~~副屏是否独立触摸设备~~ → 是，且主屏也带触摸；光标锚定为必需项，方案 B 收益更高。
 4. ~~热键栏映射范围~~ → 已定：右舱 **8 行 × 5 列 = 40 个可自由绑定的格子**（每格绑「热键栏 N 第 M 格」，行 = 队友），见 [01 §4.3](docs/01-design.md)。
 5. **副屏 DPI 缩放**：影响 `SetCursorPos` 与坐标换算，M3 前实测。
+
+---
+
+## 九、快速开始（M1 桥接层）
+
+```powershell
+# 1) 编译（csproj 已内置 XIVLauncherCN 的 DalamudLibPath 回退，通常不用设环境变量）
+cd CockpitBridge
+dotnet build -c Debug
+
+# 2) 让 Dalamud 加载 dev 插件：
+#    /xlplugins → 设置 → 开发插件位置 → 填 D:\FF高达\CockpitBridge\bin\Debug
+#    然后 /xlplugins → 已安装 → 找到 "MS-HUD Cockpit Bridge" 启用
+
+# 3) 进游戏后，浏览器打开
+#    http://127.0.0.1:37990/ui/debug.html
+```
+
+调试页会以 20Hz 显示 8 行队友的血量/职业/状态，点任意一行即可切换游戏内目标；顶部按钮用于清空目标与设置焦点。所有指令都会在右侧 `Wire` 面板留下 `ack` 记录。
+
+首次启用若端口被占用，插件会顺延到 37991–37999 并把实际端口写回配置，日志里会有一行 `端口 37990 被占用，改用 …`。
