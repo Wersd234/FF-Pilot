@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using CockpitBridge.Dto;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 
 namespace CockpitBridge.Executors;
 
@@ -10,34 +12,52 @@ namespace CockpitBridge.Executors;
 ///
 /// 铁律（踩过一次坑）：**任何触碰游戏对象的代码都必须在 framework 线程内**，
 /// 包括 objectTable.SearchByEntityId、targetManager.Target 的读取。
-/// Dalamud v15 对这些访问有线程护栏，跨线程会抛 "Not on main thread!"。
-/// 因此这里不把校验放在外层——整段 switch 都在 RunOnFrameworkThread 内部完成。
+/// 因此整段 switch 都在 RunOnFrameworkThread 内部完成。
+///
+/// 去抖：同一目标 / 同一格（含"两个格子绑同一槽位"）在窗口内只执行一次，
+/// 后续回 debounced，让前端做红色闪边反馈。
 /// </summary>
 public sealed class GameActionExecutor
 {
+    private const int CellDebounceMs = 120;
+    private const int TargetDebounceMs = 80;
+
     private readonly IFramework framework;
     private readonly IObjectTable objectTable;
     private readonly ITargetManager targetManager;
+    private readonly IPartyList partyList;
+    private readonly Configuration configuration;
     private readonly IPluginLog log;
+
+    private readonly Dictionary<string, long> lastRunAt = new();
+    private readonly object debounceGate = new();
 
     public GameActionExecutor(
         IFramework framework,
         IObjectTable objectTable,
         ITargetManager targetManager,
+        IPartyList partyList,
+        Configuration configuration,
         IPluginLog log)
     {
         this.framework = framework;
         this.objectTable = objectTable;
         this.targetManager = targetManager;
+        this.partyList = partyList;
+        this.configuration = configuration;
         this.log = log;
     }
 
     public async Task<AckDto> HandleAsync(CommandDto command)
     {
-        // ping 不碰游戏状态，不必切线程
         if (command.Type == "ping")
         {
             return Ack(command, true, null);
+        }
+
+        if (this.IsDebounced(command, out var debouncedKey))
+        {
+            return Ack(command, false, "debounced");
         }
 
         try
@@ -89,9 +109,154 @@ public sealed class GameActionExecutor
                 return Ack(command, true, null);
             }
 
+            case "trigger_cell":
+                return this.TriggerCell(command);
+
+            case "set_binding":
+                return this.SetBinding(command);
+
+            case "clear_binding":
+                return this.ClearBinding(command);
+
+            case "set_row_targeting":
+                this.configuration.RowTargeting = command.Enabled;
+                this.configuration.Save();
+                return Ack(command, true, null);
+
             default:
                 return Ack(command, false, "bad_params");
         }
+    }
+
+    private unsafe AckDto TriggerCell(CommandDto command)
+    {
+        if (command.Row < 0 || command.Row >= this.configuration.GridRows ||
+            command.Col < 0 || command.Col >= this.configuration.GridCols)
+        {
+            return Ack(command, false, "bad_params");
+        }
+
+        var binding = this.configuration.GetBinding(command.Row, command.Col);
+        if (binding is null)
+        {
+            return Ack(command, false, "unbound");
+        }
+
+        // 行指向：先选中本行队友再施放（默认关闭）
+        if (this.configuration.RowTargeting)
+        {
+            var entityId = this.ResolveRowEntityId(command.Row);
+            if (entityId == 0)
+            {
+                return Ack(command, false, "target_missing");
+            }
+
+            var memberObject = this.objectTable.SearchByEntityId(entityId);
+            if (memberObject is null)
+            {
+                return Ack(command, false, "target_missing");
+            }
+
+            this.targetManager.Target = memberObject;
+        }
+
+        var module = RaptureHotbarModule.Instance();
+        if (module == null)
+        {
+            return Ack(command, false, "not_in_game");
+        }
+
+        var result = module->ExecuteSlotById((uint)binding.HotbarId, (uint)binding.SlotIndex);
+        this.log.Debug($"[MS-HUD] ExecuteSlotById({binding.HotbarId},{binding.SlotIndex}) -> {result}");
+        return Ack(command, true, null);
+    }
+
+    private AckDto SetBinding(CommandDto command)
+    {
+        if (command.Row < 0 || command.Row >= this.configuration.GridRows ||
+            command.Col < 0 || command.Col >= this.configuration.GridCols ||
+            command.HotbarId < 0 || command.HotbarId > 9 ||
+            command.SlotIndex < 0 || command.SlotIndex > 11)
+        {
+            return Ack(command, false, "bad_params");
+        }
+
+        this.configuration.SetBinding(command.Row, command.Col, new CellBinding
+        {
+            HotbarId = command.HotbarId,
+            SlotIndex = command.SlotIndex,
+        });
+        this.configuration.Save();
+        return Ack(command, true, null);
+    }
+
+    private AckDto ClearBinding(CommandDto command)
+    {
+        if (command.Row < 0 || command.Row >= this.configuration.GridRows ||
+            command.Col < 0 || command.Col >= this.configuration.GridCols)
+        {
+            return Ack(command, false, "bad_params");
+        }
+
+        this.configuration.SetBinding(command.Row, command.Col, null);
+        this.configuration.Save();
+        return Ack(command, true, null);
+    }
+
+    private uint ResolveRowEntityId(int row)
+    {
+        if (this.partyList.Length == 0)
+        {
+            // 单人：第 0 行就是自己
+            return row == 0 ? (uint)(this.objectTable.LocalPlayer?.EntityId ?? 0) : 0;
+        }
+
+        if (row >= this.partyList.Length)
+        {
+            return 0;
+        }
+
+        return this.partyList[row]?.EntityId ?? 0;
+    }
+
+    private bool IsDebounced(CommandDto command, out string key)
+    {
+        key = command.Type switch
+        {
+            "trigger_cell" => this.PendingCellKey(command),
+            "target_member" => $"target:{command.EntityId}",
+            _ => string.Empty,
+        };
+
+        if (key.Length == 0)
+        {
+            return false;
+        }
+
+        var window = command.Type == "target_member" ? TargetDebounceMs : CellDebounceMs;
+        var now = Environment.TickCount64;
+
+        lock (this.debounceGate)
+        {
+            if (this.lastRunAt.TryGetValue(key, out var last) && now - last < window)
+            {
+                return true;
+            }
+
+            this.lastRunAt[key] = now;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 格子去抖键同时包含"格子坐标"与"解析出的槽位"，
+    /// 这样两个格子绑同一技能时不会因为连点而双发。
+    /// </summary>
+    private string PendingCellKey(CommandDto command)
+    {
+        var binding = this.configuration.GetBinding(command.Row, command.Col);
+        var slotKey = binding is null ? "-" : $"{binding.HotbarId}:{binding.SlotIndex}";
+        return $"cell:{command.Row}:{command.Col}|slot:{slotKey}";
     }
 
     private static AckDto Ack(CommandDto command, bool ok, string? reason) => new()

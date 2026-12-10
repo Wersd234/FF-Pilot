@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using CockpitBridge.Collectors;
 using CockpitBridge.Executors;
 using CockpitBridge.Server;
@@ -23,7 +24,9 @@ public sealed class Plugin : IDalamudPlugin
         IObjectTable objectTable,
         ITargetManager targetManager,
         IPlayerState playerState,
-        ICondition condition)
+        ICondition condition,
+        ITextureProvider textureProvider,
+        ITextureReadbackProvider textureReadbackProvider)
     {
         this.framework = framework;
         this.log = log;
@@ -33,12 +36,27 @@ public sealed class Plugin : IDalamudPlugin
 
         var self = new SelfCollector(objectTable, targetManager, playerState, condition);
         var party = new PartyCollector(partyList, log);
-        var executor = new GameActionExecutor(framework, objectTable, targetManager, log);
+        var grid = new GridCollector(log);
+
+        var executor = new GameActionExecutor(
+            framework,
+            objectTable,
+            targetManager,
+            partyList,
+            this.configuration,
+            log);
+
+        var iconExporter = new IconExporter(
+            textureProvider,
+            textureReadbackProvider,
+            Path.Combine(Path.GetTempPath(), "MS-HUD"),
+            log);
 
         this.server = new LocalBridgeServer(
             this.configuration.Port,
             pluginInterface.AssemblyLocation?.DirectoryName ?? string.Empty,
             log);
+
         if (this.server.Port != this.configuration.Port)
         {
             this.log.Information($"[MS-HUD] 端口 {this.configuration.Port} 被占用，改用 {this.server.Port}");
@@ -46,14 +64,17 @@ public sealed class Plugin : IDalamudPlugin
             this.configuration.Save();
         }
 
-        this.broadcaster = new SnapshotBroadcaster(self, party, this.server, this.configuration, log);
+        this.broadcaster = new SnapshotBroadcaster(self, party, grid, this.server, this.configuration, log);
         this.server.Handler = executor.HandleAsync;
         this.server.HelloProvider = this.broadcaster.BuildHello;
+        this.server.IconProvider = iconId => iconExporter.GetPngAsync(iconId);
         this.server.Start();
 
         this.framework.Update += this.OnFrameworkUpdate;
 
-        this.log.Information($"[MS-HUD] Bridge 已启动: http://127.0.0.1:{this.server.Port}/ui/debug.html");
+        this.log.Information(
+            $"[MS-HUD] Bridge 已启动: http://127.0.0.1:{this.server.Port}/ui/debug.html " +
+            $"(图标缓存 {iconExporter.CacheDirectory})");
     }
 
     public string Name => "MS-HUD Cockpit Bridge";

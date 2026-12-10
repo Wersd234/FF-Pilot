@@ -23,12 +23,14 @@ public sealed class SnapshotBroadcaster
 
     private readonly SelfCollector self;
     private readonly PartyCollector party;
+    private readonly GridCollector gridCollector;
     private readonly LocalBridgeServer server;
     private readonly Configuration config;
     private readonly IPluginLog log;
 
     private readonly PlayerDto player = new();
     private readonly List<PartyMemberDto> partyBuffer = new();
+    private readonly GridDto gridBuffer = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
 
     private long lastPushMs;
@@ -38,12 +40,14 @@ public sealed class SnapshotBroadcaster
     public SnapshotBroadcaster(
         SelfCollector self,
         PartyCollector party,
+        GridCollector gridCollector,
         LocalBridgeServer server,
         Configuration config,
         IPluginLog log)
     {
         this.self = self;
         this.party = party;
+        this.gridCollector = gridCollector;
         this.server = server;
         this.config = config;
         this.log = log;
@@ -86,6 +90,7 @@ public sealed class SnapshotBroadcaster
 
             this.self.Collect(this.player);
             this.party.Collect(this.player, this.partyBuffer);
+            this.gridCollector.Collect(this.config, this.partyBuffer, this.gridBuffer);
 
             var snapshot = new SnapshotDto
             {
@@ -93,6 +98,7 @@ public sealed class SnapshotBroadcaster
                 InCombat = this.self.InCombat,
                 Player = this.player,
                 Party = this.partyBuffer,
+                Grid = this.gridBuffer,
             };
 
             var payload = JsonSerializer.Serialize(snapshot, JsonOptions);

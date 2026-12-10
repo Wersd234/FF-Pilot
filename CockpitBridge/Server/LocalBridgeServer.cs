@@ -95,6 +95,9 @@ public sealed class LocalBridgeServer : IDisposable
     /// <summary>连接建立时发的 hello 帧。</summary>
     public Func<string>? HelloProvider { get; set; }
 
+    /// <summary>图标 PNG 提供者（iconId → png bytes）。</summary>
+    public Func<uint, Task<byte[]?>>? IconProvider { get; set; }
+
     public void Start() => _ = Task.Run(this.AcceptLoopAsync);
 
     public void Broadcast(string payload)
@@ -335,6 +338,46 @@ public sealed class LocalBridgeServer : IDisposable
             return;
         }
 
+        if (path.StartsWith("/api/icon/", StringComparison.OrdinalIgnoreCase))
+        {
+            var name = path.Substring("/api/icon/".Length);
+            var dot = name.IndexOf('.');
+            if (dot >= 0)
+            {
+                name = name.Substring(0, dot);
+            }
+
+            if (uint.TryParse(name, out var iconId) && this.IconProvider is not null)
+            {
+                byte[]? png = null;
+                try
+                {
+                    png = await this.IconProvider(iconId).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    this.log.Debug($"[MS-HUD] 图标 {iconId} 生成失败: {ex.Message}");
+                }
+
+                if (png is { Length: > 0 })
+                {
+                    await WriteHttpAsync(stream, 200, "OK", "image/png", png, true, "public, max-age=86400")
+                        .ConfigureAwait(false);
+                    return;
+                }
+            }
+
+            await WriteHttpAsync(
+                    stream,
+                    404,
+                    "Not Found",
+                    "application/json; charset=utf-8",
+                    Encoding.UTF8.GetBytes("{\"error\":\"icon_not_found\"}"),
+                    false)
+                .ConfigureAwait(false);
+            return;
+        }
+
         if (path is "/" or "/index.html")
         {
             path = "/index.html";
@@ -366,12 +409,13 @@ public sealed class LocalBridgeServer : IDisposable
         string reason,
         string contentType,
         byte[] body,
-        bool keepAlive)
+        bool keepAlive,
+        string cacheControl = "no-store")
     {
         var header = $"HTTP/1.1 {status} {reason}\r\n" +
                      $"Content-Type: {contentType}\r\n" +
                      $"Content-Length: {body.Length}\r\n" +
-                     "Cache-Control: no-store\r\n" +
+                     $"Cache-Control: {cacheControl}\r\n" +
                      (keepAlive ? "Connection: keep-alive\r\n" : "Connection: close\r\n") +
                      "\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(header)).ConfigureAwait(false);

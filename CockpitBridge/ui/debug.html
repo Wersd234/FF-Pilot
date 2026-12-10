@@ -4,71 +4,180 @@
 <meta charset="utf-8" />
 <title>MS-HUD · Bridge Debug</title>
 <style>
-  :root { --bg:#05080a; --panel:#0b1114; --line:#1d2b31; --cy:#35f0e0; --gr:#43ff9b; --am:#ffb648; --rd:#ff3b47; --tx:#cfe3e6; }
+  :root {
+    --bg:#05080a; --panel:#0b1114; --line:#1d2b31; --cy:#35f0e0; --gr:#43ff9b;
+    --am:#ffb648; --rd:#ff3b47; --tx:#cfe3e6; --rows:8; --cols:5;
+    --w-left: 38%;
+  }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--tx); font:14px/1.5 "Consolas","Cascadia Mono",monospace; }
-  header { display:flex; gap:16px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--line); }
-  #dot { width:10px; height:10px; border-radius:50%; background:#555; }
+  html, body { height:100%; }
+  body {
+    margin:0; background:var(--bg); color:var(--tx); overflow:hidden;
+    font:13px/1.4 "Consolas","Cascadia Mono",monospace;
+    display:grid; grid-template-rows: auto 1fr; height:100vh;
+  }
+
+  /* ---------- header ---------- */
+  header { display:flex; gap:14px; align-items:center; padding:6px 12px; border-bottom:1px solid var(--line); min-height:38px; }
+  #dot { width:9px; height:9px; border-radius:50%; background:#555; flex:none; }
   #dot.on { background:var(--gr); box-shadow:0 0 8px var(--gr); }
   #dot.lost { background:var(--rd); }
-  main { display:grid; grid-template-columns: 1fr 320px; gap:12px; padding:12px; }
-  .panel { border:1px solid var(--line); background:var(--panel); padding:10px; }
-  h2 { font-size:12px; letter-spacing:.16em; color:#7f9aa1; margin:0 0 8px; text-transform:uppercase; }
+  header .sep { color:#24363d; }
+  header .kv { color:#7f9aa1; }
+  header .kv b { color:var(--tx); font-weight:400; }
+  button { background:#121b20; color:var(--tx); border:1px solid var(--line); padding:3px 8px; cursor:pointer; font:inherit; }
+  button:hover { border-color:var(--cy); color:var(--cy); }
+  button.on { border-color:var(--cy); color:var(--cy); }
+  .spacer { flex:1; }
+
+  /* ---------- two cabins ---------- */
+  main {
+    display:grid; grid-template-columns: var(--w-left) 1fr;
+    gap:8px; padding:8px; min-height:0;
+  }
+  .panel { border:1px solid var(--line); background:var(--panel); min-height:0; display:flex; flex-direction:column; }
+  .panel-head { display:flex; gap:8px; align-items:center; padding:4px 8px; border-bottom:1px solid var(--line); font-size:11px; letter-spacing:.12em; color:#7f9aa1; text-transform:uppercase; }
+  .panel-body { flex:1; min-height:0; overflow:auto; }
+
+  /* ---------- party ---------- */
   table { width:100%; border-collapse:collapse; }
-  td { padding:5px 6px; border-bottom:1px solid #10191d; vertical-align:middle; }
+  td { padding:3px 6px; border-bottom:1px solid #10191d; vertical-align:middle; }
   tr.row { cursor:pointer; }
   tr.row:hover { background:#101a1f; }
   tr.sel { outline:1px solid var(--cy); outline-offset:-1px; }
-  .bar { position:relative; height:9px; background:#101a1e; min-width:120px; }
+  .bar { position:relative; height:9px; background:#101a1e; width:100%; }
   .bar > i { position:absolute; inset:0 auto 0 0; background:var(--gr); }
   .bar > b { position:absolute; inset:0 auto 0 0; background:rgba(255,182,72,.55); }
-  .job { display:inline-block; min-width:44px; text-align:center; padding:1px 6px; font-weight:700; border:1px solid; }
+  .job { display:inline-block; min-width:38px; text-align:center; padding:0 3px; font-weight:700; border:1px solid; }
   .TANK { color:#4aa8ff; border-color:#4aa8ff; }
   .HEALER { color:#43ff9b; border-color:#43ff9b; }
   .DPS { color:#ff3b47; border-color:#ff3b47; }
+  .CRAFTER,.GATHERER { color:#b36bff; border-color:#b36bff; }
   .UNKNOWN { color:#888; border-color:#888; }
   .dead { opacity:.55; }
   .num { text-align:right; font-variant-numeric:tabular-nums; }
-  button { background:#121b20; color:var(--tx); border:1px solid var(--line); padding:6px 10px; cursor:pointer; font:inherit; }
-  button:hover { border-color:var(--cy); color:var(--cy); }
-  #log { height:220px; overflow:auto; font-size:12px; color:#8fb3b9; white-space:pre-wrap; }
-  .kv { display:flex; justify-content:space-between; border-bottom:1px solid #10191d; padding:3px 0; }
   .muted { color:#6d868c; }
+
+  /* ---------- weapon grid ---------- */
+  #grid-wrap { flex:1; min-height:0; padding:4px; }
+  #grid {
+    height:100%;
+    display:grid;
+    grid-template-columns: 104px repeat(var(--cols), 1fr);
+    grid-template-rows: repeat(var(--rows), 1fr);
+    gap:3px;
+  }
+  .rowlabel {
+    display:flex; align-items:center; gap:5px; padding:0 5px; overflow:hidden;
+    font-size:11px; color:#7f9aa1; border-right:1px solid var(--line); white-space:nowrap;
+  }
+  .rowlabel .rn { color:#3f5a62; }
+  .cell {
+    position:relative; overflow:hidden; cursor:pointer;
+    border:1px solid var(--line); background:#0a1216;
+  }
+  .cell img {
+    position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
+    background:transparent; display:none;
+  }
+  .cell.has-icon img { display:block; }
+  .cdmask { position:absolute; inset:0; background:rgba(4,8,10,.74); display:none; }
+  .cdtext {
+    position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    font:700 20px/1 "Cascadia Mono",monospace; color:#fff; text-shadow:0 0 4px #000,0 0 9px #000;
+  }
+  .bind { position:absolute; right:3px; bottom:1px; font-size:10px; color:#8fb3b9; text-shadow:0 0 3px #000; }
+  .charges { position:absolute; right:3px; top:1px; font-size:11px; color:var(--am); text-shadow:0 0 3px #000; }
+  .kind { position:absolute; left:3px; top:1px; font-size:9px; color:#9fd0d6; text-shadow:0 0 3px #000; }
+  .cell.unbound { border-style:dashed; border-color:#24363d; background:#070d10; }
+  .cell.unbound::after {
+    content:"UNBOUND"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-size:9px; letter-spacing:.1em; color:#2c4046;
+  }
+  .cell.empty::after { content:"EMPTY"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:9px; color:#2c4046; }
+  .cell.proc { border-color:var(--am); box-shadow:inset 0 0 8px rgba(255,182,72,.55); }
+  .cell.unusable img { filter:grayscale(.65) brightness(.75); }
+  .cell.editmode { border-color:#3f8f9c; }
+  .cell.editmode:hover { box-shadow:inset 0 0 10px rgba(53,240,224,.35); }
+  .cell.deny { animation:deny .22s; }
+  @keyframes deny { 50% { border-color:var(--rd); box-shadow:inset 0 0 10px var(--rd); } }
+
+  /* ---------- log drawer ---------- */
+  #logdrawer {
+    position:fixed; right:8px; bottom:8px; width:460px; height:200px; display:none;
+    border:1px solid var(--line); background:rgba(11,17,20,.96); z-index:20;
+    overflow:auto; padding:6px 8px; font-size:11px; color:#8fb3b9; white-space:pre-wrap;
+  }
+  #logdrawer.show { display:block; }
+
+  /* ---------- picker ---------- */
+  #picker { position:fixed; inset:0; background:rgba(0,0,0,.8); display:none; align-items:center; justify-content:center; z-index:30; }
+  #picker.show { display:flex; }
+  .picker-box { background:#0b1114; border:1px solid var(--line); padding:12px; }
+  .picker-row { display:flex; gap:3px; align-items:center; margin-bottom:3px; }
+  .picker-row span { width:40px; color:#7f9aa1; font-size:11px; }
+  .picker-row button { width:42px; height:26px; padding:0; }
 </style>
 </head>
 <body>
 <header>
   <span id="dot"></span>
-  <strong>MS-HUD // BRIDGE DEBUG</strong>
-  <span class="muted" id="status">connecting…</span>
-  <span style="flex:1"></span>
-  <button id="btn-clear">CLEAR TARGET</button>
+  <strong>MS-HUD</strong>
+  <span class="sep">|</span>
+  <span class="kv">job <b id="h-job">—</b></span>
+  <span class="kv">hp <b id="h-hp">—</b></span>
+  <span class="kv">mp <b id="h-mp">—</b></span>
+  <span class="kv">tgt <b id="h-tgt">—</b></span>
+  <span class="kv">focus <b id="h-focus">—</b></span>
+  <span class="kv" id="h-status">connecting…</span>
+  <span class="spacer"></span>
+  <button id="btn-clear">CLEAR TGT</button>
   <button id="btn-focus">FOCUS</button>
+  <button id="btn-log">LOG</button>
 </header>
 
 <main>
+  <!-- 左舱：队伍 -->
   <section class="panel">
-    <h2>Party (20Hz)</h2>
-    <table>
-      <thead><tr class="muted"><td>#</td><td>JOB</td><td>NAME</td><td style="width:38%">HP</td><td class="num">HP</td><td class="num">MP</td><td>STATUS</td></tr></thead>
-      <tbody id="party"></tbody>
-    </table>
+    <div class="panel-head">Ally Status <span class="muted" id="party-count"></span></div>
+    <div class="panel-body">
+      <table>
+        <thead><tr class="muted" style="font-size:11px"><td>#</td><td>JOB</td><td>NAME</td><td style="width:30%">HP</td><td class="num">HP</td><td>MP</td><td>BUFF</td></tr></thead>
+        <tbody id="party"></tbody>
+      </table>
+    </div>
   </section>
 
+  <!-- 右舱：8×N 技能网格 -->
   <section class="panel">
-    <h2>Self</h2>
-    <div id="self"></div>
-    <h2 style="margin-top:14px">Wire</h2>
-    <div id="log"></div>
+    <div class="panel-head">
+      Weapon System
+      <span class="muted" id="gridinfo"></span>
+      <span class="spacer"></span>
+      <button id="btn-edit">编辑绑定</button>
+      <button id="btn-rowtgt">行指向: OFF</button>
+    </div>
+    <div id="grid-wrap"><div id="grid"></div></div>
   </section>
 </main>
 
+<div id="logdrawer"></div>
+
+<div id="picker">
+  <div class="picker-box">
+    <div class="panel-head" id="picker-title" style="border:0;padding:0 0 8px">绑定</div>
+    <div id="picker-rows"></div>
+    <div style="display:flex; gap:8px; margin-top:8px">
+      <button id="picker-clear">清除此格</button>
+      <button id="picker-cancel">取消</button>
+    </div>
+  </div>
+</div>
+
 <script>
-const dot = document.getElementById('dot');
-const statusEl = document.getElementById('status');
-const partyEl = document.getElementById('party');
-const selfEl = document.getElementById('self');
-const logEl = document.getElementById('log');
+const $ = (id) => document.getElementById(id);
+const dot = $('dot'), statusEl = $('h-status'), partyEl = $('party'), gridEl = $('grid');
+const gridInfoEl = $('gridinfo'), logEl = $('logdrawer'), picker = $('picker'), pickerRows = $('picker-rows');
 
 const log = (m) => {
   const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
@@ -76,10 +185,9 @@ const log = (m) => {
   if (logEl.textContent.length > 8000) logEl.textContent = logEl.textContent.slice(0, 8000);
 };
 
-let ws = null;
-let seqId = 1;
-let selectedEntity = 0;
-let backoff = 250;
+let ws = null, seqId = 1, backoff = 250;
+let editMode = false, pickerTarget = null;
+let cells = {}, lastIcon = {}, partyNames = [], builtRows = 0, builtCols = 0;
 
 function connect() {
   const port = location.port || 37990;
@@ -92,65 +200,190 @@ function connect() {
   ws.onerror = () => log('WS error');
   ws.onmessage = (e) => {
     let msg; try { msg = JSON.parse(e.data); } catch { return; }
-    if (msg.type === 'state_snapshot') render(msg);
-    else if (msg.type === 'hello') log(`hello: apiLevel=${msg.apiLevel} inGame=${msg.inGame} grid=${msg.grid?.rows}x${msg.grid?.cols} bound=${msg.grid?.bound}`);
-    else if (msg.type === 'ack') {
+    if (msg.type === 'state_snapshot') { renderHeader(msg); renderParty(msg); renderGrid(msg.grid); }
+    else if (msg.type === 'hello') {
+      log(`hello: apiLevel=${msg.apiLevel} inGame=${msg.inGame} grid=${msg.grid.rows}x${msg.grid.cols} bound=${msg.grid.bound}`);
+      setRowTargetingUI(msg.grid.rowTargeting);
+    } else if (msg.type === 'ack') {
       log(`ack #${msg.id} ok=${msg.ok}${msg.reason ? ' reason=' + msg.reason : ''}`);
-      if (!msg.ok) flashDeny(msg.reason);
+      if (!msg.ok) flashDeny();
     }
   };
 }
 
-function flashDeny(reason) {
-  document.body.animate([{ filter: 'none' }, { filter: 'saturate(2) hue-rotate(-20deg)' }, { filter: 'none' }], 220);
-}
+function send(obj) { if (!ws || ws.readyState !== 1) return; obj.id = seqId++; ws.send(JSON.stringify(obj)); }
+function flashDeny() { document.body.animate([{ filter: 'none' }, { filter: 'saturate(2.2) hue-rotate(-18deg)' }, { filter: 'none' }], 220); }
+const pct = (a, b) => (b > 0 ? Math.max(0, Math.min(100, (a / b) * 100)) : 0);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-function send(obj) {
-  if (!ws || ws.readyState !== 1) return;
-  obj.id = seqId++;
-  ws.send(JSON.stringify(obj));
-  return obj.id;
-}
-
-function pct(a, b) { return b > 0 ? Math.max(0, Math.min(100, (a / b) * 100)) : 0; }
-
-function render(s) {
+/* ---------------- header ---------------- */
+function renderHeader(s) {
   const p = s.player || {};
-  selfEl.innerHTML = [
-    ['name', esc(p.name)], ['job', `${p.jobAbbr} / ${p.role} Lv${p.level}`],
-    ['hp', `${p.currentHp} / ${p.maxHp}`], ['mp', `${p.currentMp} / ${p.maxMp}`],
-    ['target', p.targetEntityId || '—'], ['focus', p.focusEntityId || '—'],
-    ['inCombat', s.inCombat], ['t', new Date(s.timestamp).toLocaleTimeString('zh-CN', { hour12: false })]
-  ].map(([k, v]) => `<div class="kv"><span class="muted">${k}</span><span>${v}</span></div>`).join('');
+  $('h-job').textContent = `${p.jobAbbr} ${p.role} Lv${p.level}`;
+  $('h-hp').textContent = `${p.currentHp}/${p.maxHp}`;
+  $('h-mp').textContent = `${p.currentMp}/${p.maxMp}`;
+  $('h-tgt').textContent = p.targetEntityId || '—';
+  $('h-focus').textContent = p.focusEntityId || '—';
+}
 
-  const rows = (s.party || []).map(m => {
+/* ---------------- party ---------------- */
+function renderParty(s) {
+  const p = s.player || {};
+  partyNames = (s.party || []).map(m => m.name);
+  $('party-count').textContent = `(${(s.party || []).length}/8)`;
+  partyEl.innerHTML = (s.party || []).map(m => {
     const hp = pct(m.hp, m.maxHp);
     const sel = m.entityId === p.targetEntityId;
     return `<tr class="row ${sel ? 'sel' : ''} ${m.isDead ? 'dead' : ''}" data-id="${m.entityId}">
       <td class="muted">${m.index}</td>
       <td><span class="job ${m.role}">${m.jobAbbr}</span></td>
-      <td>${esc(m.name)}${m.isDead ? ' <span style="color:var(--rd)">DOWN</span>' : ''}</td>
+      <td>${esc(m.name)}${m.isDead ? ' <span style="color:var(--rd)">DWN</span>' : ''}</td>
       <td><div class="bar"><i style="width:${hp}%"></i>${m.shieldPct ? `<b style="width:${Math.min(100, hp + m.shieldPct)}%"></b>` : ''}</div></td>
       <td class="num">${m.hp}</td>
-      <td class="num">${m.mp}</td>
-      <td class="muted">${(m.statuses || []).slice(0, 3).map(st => `${st.id}(${Math.round(st.remaining)}s)`).join(' ')}</td>
+      <td class="muted">${m.mp}</td>
+      <td class="muted">${(m.statuses || []).slice(0, 3).map(st => `${st.id}(${Math.round(st.remaining)})`).join(' ')}</td>
     </tr>`;
   }).join('');
-
-  partyEl.innerHTML = rows;
   partyEl.querySelectorAll('tr.row').forEach(tr => {
-    tr.onclick = () => {
-      const id = Number(tr.dataset.id);
-      selectedEntity = id;
-      send({ type: 'target_member', entityId: id });
-    };
+    tr.onclick = () => send({ type: 'target_member', entityId: Number(tr.dataset.id) });
   });
 }
 
-function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+/* ---------------- grid ---------------- */
+function buildGrid(rows, cols) {
+  cells = {}; lastIcon = {};
+  document.documentElement.style.setProperty('--rows', rows);
+  document.documentElement.style.setProperty('--cols', cols);
+  gridEl.innerHTML = '';
 
-document.getElementById('btn-clear').onclick = () => send({ type: 'clear_target' });
-document.getElementById('btn-focus').onclick = () => send({ type: 'target_focus' });
+  for (let r = 0; r < rows; r++) {
+    const label = document.createElement('div');
+    label.className = 'rowlabel';
+    label.innerHTML = `<span class="rn">${r}</span><span class="nm"></span>`;
+    label.dataset.row = r;
+    gridEl.appendChild(label);
+
+    for (let c = 0; c < cols; c++) {
+      const el = document.createElement('div');
+      el.className = 'cell unbound';
+      el.dataset.row = r; el.dataset.col = c;
+      el.innerHTML = `<img alt="" /><div class="cdmask"></div><div class="cdtext"></div>
+                      <div class="bind"></div><div class="charges"></div><div class="kind"></div>`;
+      el.onclick = () => onCellClick(r, c);
+      gridEl.appendChild(el);
+      cells[`${r},${c}`] = {
+        el, img: el.querySelector('img'), cd: el.querySelector('.cdmask'), cdtext: el.querySelector('.cdtext'),
+        bind: el.querySelector('.bind'), charges: el.querySelector('.charges'), kind: el.querySelector('.kind'),
+      };
+    }
+  }
+  builtRows = rows; builtCols = cols;
+  updateRowLabels();
+}
+
+function updateRowLabels() {
+  gridEl.querySelectorAll('.rowlabel').forEach(el => {
+    const r = Number(el.dataset.row);
+    const nm = el.querySelector('.nm');
+    nm.textContent = partyNames[r] || '—';
+  });
+}
+
+function renderGrid(g) {
+  if (!g) return;
+  if (builtRows !== g.rows || builtCols !== g.cols) buildGrid(g.rows, g.cols);
+
+  const bound = g.cells.filter(c => c.bound).length;
+  gridInfoEl.textContent = `${g.rows}×${g.cols} · 已绑 ${bound} · 行指向 ${g.rowTargeting ? 'ON' : 'OFF'}`;
+  updateRowLabels();
+
+  for (const c of g.cells) {
+    const v = cells[`${c.row},${c.col}`];
+    if (!v) continue;
+    const key = `${c.row},${c.col}`;
+    const showEmpty = c.bound && (c.isEmpty || !c.iconId);
+
+    v.el.classList.toggle('unbound', !c.bound);
+    v.el.classList.toggle('empty', showEmpty);
+    v.el.classList.toggle('unusable', !!c.bound && !c.isUsable);
+    v.el.classList.toggle('proc', !!c.isProc);
+    v.el.classList.toggle('editmode', editMode);
+
+    v.bind.textContent = c.binding ? `H${c.binding.hotbarId + 1}·${c.binding.slotIndex + 1}` : '';
+    v.kind.textContent = c.bound && !showEmpty ? kindTag(c.kind) : '';
+
+    if (c.bound && !showEmpty && c.iconId) {
+      if (lastIcon[key] !== c.iconId) { v.img.src = `/api/icon/${c.iconId}.png`; lastIcon[key] = c.iconId; }
+      v.el.classList.add('has-icon');
+    } else {
+      v.el.classList.remove('has-icon');
+      if (v.img.hasAttribute('src')) { v.img.removeAttribute('src'); lastIcon[key] = 0; }
+    }
+
+    const rem = c.cooldownRemaining || 0;
+    if (rem > 0.05) {
+      v.cd.style.display = 'block';
+      v.cdtext.style.display = 'flex';
+      v.cdtext.textContent = rem > 5 ? Math.ceil(rem) : rem.toFixed(1);
+    } else {
+      v.cd.style.display = 'none';
+      v.cdtext.style.display = 'none';
+      v.cdtext.textContent = '';
+    }
+    v.charges.textContent = c.maxCharges > 1 ? `x${c.charges}` : '';
+  }
+}
+
+function kindTag(k) {
+  return ({ Action: '', Macro: 'M', Item: 'I', GearSet: 'G', GeneralAction: 'A', Emote: 'E', Mount: 'R' })[k] || '';
+}
+
+function onCellClick(row, col) {
+  if (editMode) { openPicker(row, col); return; }
+  send({ type: 'trigger_cell', row, col });
+}
+
+/* ---------------- picker ---------------- */
+function openPicker(row, col) {
+  pickerTarget = { row, col };
+  $('picker-title').textContent = `绑定 R${row} C${col}`;
+  pickerRows.innerHTML = '';
+  for (let h = 0; h < 10; h++) {
+    const div = document.createElement('div');
+    div.className = 'picker-row';
+    div.innerHTML = `<span>H${h + 1}</span>`;
+    for (let s = 0; s < 12; s++) {
+      const b = document.createElement('button');
+      b.textContent = s + 1;
+      b.onclick = () => { send({ type: 'set_binding', row, col, hotbarId: h, slotIndex: s }); picker.classList.remove('show'); };
+      div.appendChild(b);
+    }
+    pickerRows.appendChild(div);
+  }
+  picker.classList.add('show');
+}
+
+$('picker-cancel').onclick = () => picker.classList.remove('show');
+$('picker-clear').onclick = () => {
+  if (pickerTarget) send({ type: 'clear_binding', row: pickerTarget.row, col: pickerTarget.col });
+  picker.classList.remove('show');
+};
+$('btn-edit').onclick = (e) => {
+  editMode = !editMode;
+  e.target.classList.toggle('on', editMode);
+  e.target.textContent = editMode ? '退出编辑' : '编辑绑定';
+};
+$('btn-rowtgt').onclick = (e) => send({ type: 'set_row_targeting', enabled: e.target.dataset.on !== '1' });
+$('btn-clear').onclick = () => send({ type: 'clear_target' });
+$('btn-focus').onclick = () => send({ type: 'target_focus' });
+$('btn-log').onclick = (e) => { logEl.classList.toggle('show'); e.target.classList.toggle('on', logEl.classList.contains('show')); };
+
+function setRowTargetingUI(on) {
+  const b = $('btn-rowtgt');
+  b.dataset.on = on ? '1' : '0';
+  b.textContent = `行指向: ${on ? 'ON' : 'OFF'}`;
+  b.classList.toggle('on', !!on);
+}
 
 connect();
 </script>

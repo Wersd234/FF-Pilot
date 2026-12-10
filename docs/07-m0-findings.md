@@ -166,6 +166,50 @@
 
 ---
 
+### 2.6 崩溃复盘：`HotbarSlot` 成员函数不可调用（2026-12-10 16:54）
+
+**现象**：M2 首次绑定 2 个格子后，插件在解析网格时让客户端**直接崩溃**（不是抛异常）。
+
+**崩溃记录**（`dalamud_appcrash_20261210_165403_679_16408.log`）：
+
+```
+Unhandled native exception at ffxiv_dx11.exe+8F1EE3   Code: C0000005
+Call Stack
+  [0] ffxiv_dx11.exe+8F1EE3
+  [1] FFXIVClientStructs...RaptureHotbarModule+HotbarSlot.GetApparentIconRecastCharges()
+  [2] CockpitBridge.Collectors.GridCollector.FillSlot(...)
+  [3] CockpitBridge.Collectors.GridCollector.Collect(...)
+  [4] CockpitBridge.Server.SnapshotBroadcaster.OnFrameworkUpdate()
+```
+
+**结论**：`HotbarSlot` 的成员函数在 CS 7.58 下从插件上下文调用会解引用无效指针：
+
+| 方法 | 结果 |
+| :--- | :--- |
+| `GetApparentIconRecastCharges()` | ❌ 崩溃（已实测复现） |
+| `GetSlotActionCooldownPercentage(int*, int)` | ❌ 未单独复现，按同类风险移除 |
+| `IsSlotUsable(type, id)` | ❌ 同上，移除 |
+| `IsActionHighlighted(type, id)` | ❌ 同上，移除 |
+
+**关键教训**：**原生 AV 不会被 C# `try/catch` 捕获**——`catch (Exception)` 对访问冲突完全无效，进程照样死。所以"每个调用包一层 try"是错误的防御思路，唯一可靠的防御是**不调用**。
+
+**处理**：M2 v1 只读公开字段（纯内存读，安全）：
+
+```csharp
+cell.IsEmpty = slot->IsEmpty;          // 字段
+cell.IconId  = slot->IconId;           // 字段
+cell.Kind    = MapKind(slot->CommandType);
+cell.ActionId = slot->ApparentActionId != 0 ? slot->ApparentActionId : slot->CommandId;
+```
+
+`cooldownRemaining / charges / isProc / isUsable` 暂固定为默认值，后续改走 `ActionManager.GetRecastGroupDetail`（拿指针读 `Elapsed/Total` 字段，不做成员函数调用）并**逐个灰度验证**。
+
+**通用规则（写进 02 文档）**：对 FFXIVClientStructs 的使用要区分两级风险——
+- **读字段**：安全，可直接用；
+- **调成员函数**：必须逐个验证，且要有"崩了能立刻回滚"的部署方式。
+
+---
+
 ## 3. 文档需要同步修改的点（已执行）
 
 | 位置 | 原假设 | 实测后 |

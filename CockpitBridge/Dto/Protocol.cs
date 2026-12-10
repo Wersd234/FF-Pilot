@@ -15,8 +15,61 @@ public sealed class SnapshotDto
 
     public List<PartyMemberDto> Party { get; set; } = new();
 
-    /// <summary>M1 阶段固定为空数组（网格在 M2 实现）。</summary>
-    public List<object> GridCells { get; set; } = new();
+    public GridDto Grid { get; set; } = new();
+}
+
+public sealed class GridDto
+{
+    public int Rows { get; set; } = 8;
+
+    public int Cols { get; set; } = 5;
+
+    public bool RowTargeting { get; set; }
+
+    public List<GridCellDto> Cells { get; set; } = new();
+}
+
+/// <summary>8×5 网格中的一格。字段见 docs/03-protocol.md §4.1「字段表：cells[]」。</summary>
+public sealed class GridCellDto
+{
+    public int Row { get; set; }
+
+    public int Col { get; set; }
+
+    public bool Bound { get; set; }
+
+    public BindingDto? Binding { get; set; }
+
+    public uint RowEntityId { get; set; }
+
+    public bool IsEmpty { get; set; }
+
+    public string Kind { get; set; } = "Other";
+
+    public uint ActionId { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public uint IconId { get; set; }
+
+    public double CooldownTotal { get; set; }
+
+    public double CooldownRemaining { get; set; }
+
+    public int Charges { get; set; }
+
+    public int MaxCharges { get; set; } = 1;
+
+    public bool IsProc { get; set; }
+
+    public bool IsUsable { get; set; } = true;
+}
+
+public sealed class BindingDto
+{
+    public int HotbarId { get; set; }
+
+    public int SlotIndex { get; set; }
 }
 
 public sealed class PlayerDto
