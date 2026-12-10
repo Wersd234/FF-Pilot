@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -97,6 +99,27 @@ public sealed class MainForm : Form
         this.housekeeping.Start();
     }
 
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        // 某些情况下 Load 里设置 Bounds 会被后续的窗口初始化覆盖，这里再兜一次
+        this.PlaceOnScreen();
+    }
+
+    private static void Log(string message)
+    {
+        try
+        {
+            File.AppendAllText(
+                Path.Combine(Path.GetTempPath(), "cockpitshell.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}");
+        }
+        catch
+        {
+            // 日志失败不影响主流程
+        }
+    }
+
     private void PlaceOnScreen()
     {
         var screens = Screen.AllScreens;
@@ -115,14 +138,22 @@ public sealed class MainForm : Form
             target = screens.FirstOrDefault(s => !s.Primary) ?? screens[0];
         }
 
+        Log("screens: " + string.Join(" | ", screens.Select(s => $"{s.DeviceName} primary={s.Primary} {s.Bounds}")));
+        Log($"chosen: {target.DeviceName} {target.Bounds}, windowed={this.args.Contains("--windowed", StringComparer.OrdinalIgnoreCase)}");
+
         if (this.args.Contains("--windowed", StringComparer.OrdinalIgnoreCase))
         {
+            this.WindowState = FormWindowState.Normal;
             this.Bounds = new Rectangle(80, 80, 1280, 640);
             this.TopMost = false;
+            Log($"applied (windowed): {this.Bounds}");
             return;
         }
 
+        this.WindowState = FormWindowState.Normal;
+        this.FormBorderStyle = FormBorderStyle.None;
         this.Bounds = target.Bounds;
+        Log($"applied (fullscreen): {this.Bounds}");
     }
 
     private async void InitializeWebViewAsync()
