@@ -153,6 +153,9 @@ public sealed class GameActionExecutor
             case "probe_action":
                 return this.ProbeAction(command);
 
+            case "probe_actions":
+                return this.ProbeActions(command);
+
             default:
                 return Ack(command, false, "bad_params");
         }
@@ -163,6 +166,41 @@ public sealed class GameActionExecutor
     /// 返回值塞进 ack.reason，形如 "cd:total/remaining/entries"。
     /// </summary>
     /// <summary>探针：查 Action 表的 costType / costValue / maxCharges / recast，用于确认"缺蓝灰化"用的字段是否正确。</summary>
+    /// <summary>探针：按名字片段搜索 Action 表，返回 id:name:icon，用来定位"出卡"到底该用哪个 ID。</summary>
+    private AckDto ProbeActions(CommandDto command)
+    {
+        try
+        {
+            this.actionSheet ??= this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>();
+            if (this.actionSheet is null || command.Text.Length == 0)
+            {
+                return Ack(command, false, "bad_params");
+            }
+
+            var hits = new List<string>();
+            for (uint id = 1; id <= 40000 && hits.Count < 12; id++)
+            {
+                var action = this.actionSheet.GetRow(id);
+                if (action.RowId == 0)
+                {
+                    continue;
+                }
+
+                var name = action.Name.ToString();
+                if (name.Length > 0 && name.Contains(command.Text, StringComparison.Ordinal))
+                {
+                    hits.Add($"{id}:{name}:{action.Icon}");
+                }
+            }
+
+            return Ack(command, true, "hits=" + string.Join(";", hits));
+        }
+        catch (Exception ex)
+        {
+            return Ack(command, false, $"probe_failed:{ex.GetType().Name}");
+        }
+    }
+
     private AckDto ProbeAction(CommandDto command)
     {
         try
@@ -263,10 +301,11 @@ public sealed class GameActionExecutor
             return Ack(command, false, "bad_params");
         }
 
-        var target = this.targetManager.Target;
+        // 没有目标时就发给自己（占星卡本来就只能对队友用，自己也算队友）
+        var target = this.targetManager.Target ?? this.objectTable.LocalPlayer;
         if (target is null)
         {
-            return Ack(command, false, "no_target");
+            return Ack(command, false, "not_in_game");
         }
 
         var manager = ActionManager.Instance();
