@@ -109,6 +109,7 @@ public sealed class MainForm : Form
         this.guardMenuItem.CheckedChanged += (_, _) =>
         {
             this.guardCursor = this.guardMenuItem.Checked;
+            this.PostGuardState();
             Log($"guardCursor -> {this.guardCursor}");
         };
         menu.Items.Add(this.guardMenuItem);
@@ -310,6 +311,7 @@ public sealed class MainForm : Form
                 if (e.IsSuccess)
                 {
                     this.HardenChildren();
+                    this.PostGuardState();   // 页面就绪后同步当前开关状态
                 }
             };
 
@@ -352,7 +354,8 @@ public sealed class MainForm : Form
                 break;
 
             case "touch_end":
-                if (this.anchorCursor && this.lastSafeCursor is { } saved)
+                // 关闭锁定时不做事：光标就留在副屏，点哪儿是哪儿
+                if (this.guardCursor && this.anchorCursor && this.lastSafeCursor is { } saved)
                 {
                     SetCursorPos(saved.X, saved.Y);
                     Log($"touch_end -> SetCursorPos({saved.X},{saved.Y})");
@@ -360,6 +363,40 @@ public sealed class MainForm : Form
 
                 this.guardSuppress = false;
                 break;
+
+            case "cursor_guard_toggle":
+                this.SetCursorGuard(!this.guardCursor);
+                break;
+        }
+    }
+
+    /// <summary>页面按钮 / 托盘共用：切换是否拦截光标。</summary>
+    private void SetCursorGuard(bool on)
+    {
+        this.guardCursor = on;
+
+        if (this.guardMenuItem is not null && this.guardMenuItem.Checked != on)
+        {
+            // 让托盘勾选状态跟着变（会触发 CheckedChanged，里面会再 Post 一次，无副作用）
+            this.guardMenuItem.Checked = on;
+        }
+        else
+        {
+            this.PostGuardState();
+        }
+
+        Log($"SetCursorGuard -> {on}");
+    }
+
+    private void PostGuardState()
+    {
+        try
+        {
+            this.web?.CoreWebView2?.PostWebMessageAsString(this.guardCursor ? "cursor_guard:on" : "cursor_guard:off");
+        }
+        catch
+        {
+            // 页面还没准备好就算了
         }
     }
 

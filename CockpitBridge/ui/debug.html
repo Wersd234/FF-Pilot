@@ -187,6 +187,7 @@
   <span class="kv">focus <b id="h-focus">—</b></span>
   <span class="kv" id="h-status">connecting…</span>
   <span class="spacer"></span>
+  <button id="btn-guard" style="display:none" title="锁定：光标进不来副屏；自由：光标可以用在副屏上">光标锁定: ON</button>
   <button id="btn-clear">CLEAR TGT</button>
   <button id="btn-focus">FOCUS</button>
   <button id="btn-log">LOG</button>
@@ -499,7 +500,27 @@ function setRowTargetingUI(on) {
 /* ---------------- host bridge（外壳里才存在） ---------------- */
 const hostBridge = (window.chrome && window.chrome.webview) ? window.chrome.webview : null;
 function hostMsg(m) { try { if (hostBridge) hostBridge.postMessage(m); } catch (e) { } }
+
+const guardBtn = $('btn-guard');
+let guardOn = true;
+
+function renderGuard(on) {
+  guardOn = !!on;
+  guardBtn.textContent = `光标锁定: ${guardOn ? 'ON' : 'OFF'}`;
+  guardBtn.classList.toggle('on', guardOn);
+  if (guardOn) guardBtn.style.color = ''; else guardBtn.style.color = '#ffb648';
+}
+
 if (hostBridge) {
+  guardBtn.style.display = '';
+  hostBridge.addEventListener('message', (e) => {
+    const d = e.data;
+    if (typeof d === 'string' && d.indexOf('cursor_guard:') === 0) {
+      renderGuard(d.slice(-2) === 'on');
+    }
+  });
+  guardBtn.onclick = () => hostMsg('cursor_guard_toggle');
+
   document.addEventListener('pointerdown', () => hostMsg('touch_start'), true);
   document.addEventListener('pointerup', () => hostMsg('touch_end'), true);
   document.addEventListener('pointercancel', () => hostMsg('touch_end'), true);
