@@ -170,11 +170,14 @@
     position:absolute; left:0; bottom:0; height:3px; width:0%;
     background:var(--am); display:none;
   }
-  .charges { position:absolute; right:3px; top:1px; font-size:11px; color:var(--am); text-shadow:0 0 3px #000; }
+  .charges {
+    position:absolute; right:4px; top:1px; font-size:17px; font-weight:700; line-height:1;
+    color:var(--am); text-shadow:0 0 5px #000, 0 0 3px #000; font-variant-numeric:tabular-nums;
+  }
 
   .bind { position:absolute; right:3px; bottom:1px; font-size:10px; color:#8fb3b9; text-shadow:0 0 3px #000; }
-  .charges.full { color:#bfefff; font-weight:700; }
-  .charges.low { color:var(--rd); font-weight:700; }
+  .charges.full { color:#c9f2ff; }
+  .charges.low { color:var(--rd); }
   .kind { position:absolute; left:3px; top:1px; font-size:9px; color:#9fd0d6; text-shadow:0 0 3px #000; }
   .cell.unbound { border-style:dashed; border-color:#24363d; background:#070d10; }
   .cell.unbound::after {
