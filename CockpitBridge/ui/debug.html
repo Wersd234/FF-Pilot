@@ -81,17 +81,17 @@
   .ally .row3 { display:flex; align-items:center; gap:6px; height:20px; min-width:0; }
   .ally .mpbar { position:relative; width:48px; height:3px; background:#101a1e; flex:none; }
   .ally .mpbar > i { position:absolute; inset:0 auto 0 0; background:#4aa8ff; }
-  .ally .buffs { display:flex; gap:2px; overflow:hidden; }
+  .ally .buffs { display:flex; gap:3px; overflow:hidden; }
   .ally .buff {
-    position:relative; width:20px; height:20px; flex:none; overflow:hidden;
+    display:flex; align-items:center; gap:2px; height:20px; flex:none; overflow:hidden;
     background:#13212a; border:1px solid #24363d;
   }
-  .ally .buff img { width:100%; height:100%; object-fit:cover; display:block; }
+  .ally .buff img { width:18px; height:18px; object-fit:cover; display:block; }
   .ally .buff b {
-    position:absolute; right:0; bottom:-2px; font-size:8px; font-weight:700; color:#fff;
-    text-shadow:0 0 2px #000, 0 0 3px #000; line-height:1;
+    font-size:10px; font-weight:700; color:#cfe3e6; padding-right:3px;
+    line-height:1; font-variant-numeric:tabular-nums; white-space:nowrap;
   }
-  .ally .buff.noicon::after { content:""; }
+  .ally .buff.noicon { padding-left:4px; }
 
   /* ---------- weapon grid ---------- */
   #grid-wrap { flex:1; min-height:0; padding:4px; display:flex; }
@@ -276,6 +276,15 @@ function renderHeader(s) {
 }
 
 /* ---------------- party ---------------- */
+/* 分:秒 格式，永久 Buff 用 ∞ */
+function fmtTime(sec) {
+  if (!(sec > 0)) return '∞';
+  const total = Math.max(0, Math.round(sec));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 function renderParty(s) {
   const p = s.player || {};
   partyNames = (s.party || []).map(m => m.name);
@@ -286,8 +295,8 @@ function renderParty(s) {
     const mp = pct(m.mp, m.maxMp);
     const sel = m.entityId === p.targetEntityId;
     const band = hp > 70 ? 'ok' : hp > 30 ? 'warn' : 'crit';
-    const buffs = (m.statuses || []).slice(0, 8).map(st => {
-      const t = st.remaining > 0 ? Math.round(st.remaining) : '∞';
+    const buffs = (m.statuses || []).slice(0, 5).map(st => {
+      const t = fmtTime(st.remaining);
       const title = `${st.name || ('status ' + st.id)}${st.stacks ? ' x' + st.stacks : ''}`;
       const img = st.iconId ? `<img src="/api/icon/${st.iconId}.png" alt="">` : '';
       return `<span class="buff ${st.iconId ? '' : 'noicon'}" title="${esc(title)}">${img}<b>${t}</b></span>`;
@@ -401,7 +410,7 @@ function renderGrid(g) {
     if (rem > 0.05) {
       v.cd.style.display = 'block';
       v.cdtext.style.display = 'flex';
-      v.cdtext.textContent = rem > 5 ? Math.ceil(rem) : rem.toFixed(1);
+      v.cdtext.textContent = rem >= 60 ? fmtTime(rem) : (rem > 5 ? Math.ceil(rem) : rem.toFixed(1));
     } else {
       v.cd.style.display = 'none';
       v.cdtext.style.display = 'none';
