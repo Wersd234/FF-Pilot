@@ -21,6 +21,7 @@ public sealed class Plugin : IDalamudPlugin
         IFramework framework,
         IPluginLog log,
         IPartyList partyList,
+        IBuddyList buddyList,
         IObjectTable objectTable,
         ITargetManager targetManager,
         IPlayerState playerState,
@@ -37,7 +38,7 @@ public sealed class Plugin : IDalamudPlugin
         this.configuration.Initialize(pluginInterface);
 
         var self = new SelfCollector(objectTable, targetManager, playerState, condition);
-        var party = new PartyCollector(partyList, objectTable, dataManager, log);
+        var party = new PartyCollector(partyList, buddyList, objectTable, dataManager, log);
         var grid = new GridCollector(dataManager, log);
         var target = new TargetCollector(targetManager, objectTable, playerState, dataManager, log);
         var jobGauge = new JobGaugeCollector(jobGauges, playerState, dataManager, log);

@@ -91,7 +91,7 @@ public sealed unsafe class TargetCollector
                 this.CollectAllStatuses(battle, dto);
             }
 
-            dto.IsHostileTarget = gameObject.ObjectKind == ObjectKind.BattleNpc;
+            dto.IsHostileTarget = IsHostile(gameObject);
 
             // 自己的 DOT：OwnStatuses 已经按 SourceId 过滤过，这里只按名字挑
             if (dto.IsHostileTarget)
@@ -195,6 +195,28 @@ public sealed unsafe class TargetCollector
     }
 
     /// <summary>只保留 SourceId 是自己的状态，等于"我上的 DOT / 团辅"。</summary>
+    /// <summary>
+    /// 是否"需要上 DOT 的敌人"。
+    /// 注意：剧情辅助器的 NPC 队友 ObjectKind 也是 BattleNpc，必须靠 BattleNpcKind 区分，
+    /// 否则选中阿尔菲诺也会报 NO DOT。
+    /// </summary>
+    private static bool IsHostile(IGameObject gameObject)
+    {
+        if (gameObject.ObjectKind != ObjectKind.BattleNpc)
+        {
+            return false;
+        }
+
+        if (gameObject is not IBattleNpc npc)
+        {
+            return true;
+        }
+
+        return npc.BattleNpcKind is BattleNpcSubKind.Combatant
+            or BattleNpcSubKind.BNpcPart
+            or BattleNpcSubKind.None;
+    }
+
     private void CollectOwnStatuses(IBattleChara battle, TargetInfoDto dto)
     {
         try

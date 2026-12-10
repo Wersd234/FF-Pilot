@@ -239,7 +239,7 @@ public sealed unsafe class GridCollector
             // 技能已变身（礼仪之铃→引爆、地星→爆炸、星极→灵极抽卡）：
             // 图标与冷却只认变身后的技能，否则 180 秒大 CD 会把 1 秒的续键按钮盖黑。
             var transformed = adjustedId != 0 && adjustedId != rawId;
-            cell.IsStage2 = transformed;
+            cell.IsStage2 = transformed && slot->CommandType == RaptureHotbarModule.HotbarSlotType.Action;
 
             // —— 先读 Action 表：最大充能、单层充能时间、主冷却组 ——
             var sheet = this.GetActionSheet();

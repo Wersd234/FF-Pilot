@@ -1090,9 +1090,32 @@ function renderDotCard(t) {
   }
 
   if (!t.isHostileTarget) {
-    card.classList.add('ally');
-    nameEl.textContent = '目标是队友';
-    timer.textContent = '—';
+    // 友方：不报 NO DOT，改成显示自己挂在他身上的 HOT（再生 / 医济 等）
+    const hots = (t.ownStatuses || [])
+      .filter(x => x.remaining > 0)
+      .sort((a, b) => a.remaining - b.remaining);
+
+    if (hots.length === 0) {
+      card.classList.add('ally');
+      nameEl.textContent = '友方目标';
+      timer.textContent = '—';
+      lastDotRemaining = null;
+      return;
+    }
+
+    const hot = hots[0];
+    nameEl.textContent = hot.name || ('#' + hot.id);
+    timer.textContent = hot.remaining.toFixed(1) + 's';
+    fill.style.width = Math.min(100, (hot.remaining / 30) * 100) + '%';
+
+    if (hot.iconId) {
+      icon.src = `/api/icon/${hot.iconId}.png`;
+      card.classList.add('has-icon');
+    }
+
+    if (hot.remaining <= 3.5) card.classList.add('urgent');
+    else if (hot.remaining <= 5) card.classList.add('warn');
+
     lastDotRemaining = null;
     return;
   }

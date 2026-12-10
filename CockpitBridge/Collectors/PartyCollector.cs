@@ -19,14 +19,21 @@ public sealed class PartyCollector
     private const int MaxStatuses = 12;
 
     private readonly IPartyList partyList;
+    private readonly IBuddyList buddyList;
     private readonly IObjectTable objectTable;
     private readonly IDataManager dataManager;
     private readonly IPluginLog log;
     private Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Status>? statusSheet;
 
-    public PartyCollector(IPartyList partyList, IObjectTable objectTable, IDataManager dataManager, IPluginLog log)
+    public PartyCollector(
+        IPartyList partyList,
+        IBuddyList buddyList,
+        IObjectTable objectTable,
+        IDataManager dataManager,
+        IPluginLog log)
     {
         this.partyList = partyList;
+        this.buddyList = buddyList;
         this.objectTable = objectTable;
         this.dataManager = dataManager;
         this.log = log;
@@ -37,6 +44,12 @@ public sealed class PartyCollector
         output.Clear();
 
         int count = this.partyList.Length;
+
+        // 剧情辅助器 / 亲信战友：NPC 队友不在 IPartyList，而在 IBuddyList
+        if (count <= 1 && this.buddyList.Length > 0 && this.TryCollectBuddies(player, output))
+        {
+            return;
+        }
         if (count <= 0)
         {
             // 单人 / 未组队：仍然给前端一行，避免左舱空白
@@ -104,6 +117,125 @@ public sealed class PartyCollector
             this.CollectStatuses(member.Statuses, dto);
             output.Add(dto);
         }
+    }
+
+    /// <summary>
+    /// 从 IBuddyList 组装 8 行：第 0 行自己，其余为 NPC 队友。
+    /// 只遍历 0..Length-1，陆行鸟（CompanionBuddy）和宠物（PetBuddy）不参与。
+    /// </summary>
+    private bool TryCollectBuddies(PlayerDto player, List<PartyMemberDto> output)
+    {
+        var entries = new List<(uint EntityId, IGameObject? Object)>();
+        for (var i = 0; i < this.buddyList.Length && i < MaxRows; i++)
+        {
+            try
+            {
+                var buddy = this.buddyList[i];
+                if (buddy is null || buddy.EntityId == 0)
+                {
+                    continue;
+                }
+
+                entries.Add((buddy.EntityId, buddy.GameObject));
+            }
+            catch (Exception ex)
+            {
+                this.log.Debug($"[MS-HUD] BuddyList[{i}] 读取失败: {ex.Message}");
+            }
+        }
+
+        if (entries.Count == 0)
+        {
+            return false;
+        }
+
+        var self = new PartyMemberDto
+        {
+            Index = 0,
+            EntityId = player.EntityId,
+            Name = player.Name,
+            JobAbbr = player.JobAbbr,
+            Role = player.Role,
+            Level = player.Level,
+            Hp = player.CurrentHp,
+            MaxHp = player.MaxHp,
+            Mp = player.CurrentMp,
+            MaxMp = player.MaxMp,
+            IsDead = player.IsDead,
+            InParty = false,
+        };
+
+        var local = this.objectTable.LocalPlayer;
+        if (local is not null)
+        {
+            try
+            {
+                this.CollectStatuses(local.StatusList, self);
+            }
+            catch (Exception ex)
+            {
+                this.log.Debug($"[MS-HUD] 自身状态读取失败: {ex.Message}");
+            }
+        }
+
+        output.Add(self);
+
+        var index = 1;
+        foreach (var (entityId, cached) in entries)
+        {
+            if (index >= MaxRows)
+            {
+                break;
+            }
+
+            IGameObject? obj = cached;
+            if (obj is null)
+            {
+                try
+                {
+                    obj = this.objectTable.SearchByEntityId(entityId);
+                }
+                catch
+                {
+                    obj = null;
+                }
+            }
+
+            var battle = obj as IBattleChara;
+            var dto = new PartyMemberDto
+            {
+                Index = index,
+                EntityId = entityId,
+                Name = obj?.Name.TextValue ?? $"NPC {index}",
+                JobAbbr = "NPC",
+                Role = "DPS",
+                Level = player.Level,
+                Hp = battle?.CurrentHp ?? 0,
+                MaxHp = battle?.MaxHp ?? 0,
+                Mp = 0,
+                MaxMp = 0,
+                IsDead = battle is null || battle.CurrentHp == 0,
+                InParty = true,
+                ShieldPct = battle is not null ? ReadShield(battle) : 0,
+            };
+
+            if (battle is not null)
+            {
+                try
+                {
+                    this.CollectStatuses(battle.StatusList, dto);
+                }
+                catch (Exception ex)
+                {
+                    this.log.Debug($"[MS-HUD] NPC 状态读取失败: {ex.Message}");
+                }
+            }
+
+            output.Add(dto);
+            index++;
+        }
+
+        return true;
     }
 
     private void CollectStatuses(StatusList statuses, PartyMemberDto dto)
