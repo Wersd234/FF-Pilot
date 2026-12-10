@@ -223,25 +223,49 @@
 
   .reactor-extra { display:flex; flex-direction:column; gap:4px; border-top:1px solid #17262c; padding-top:6px; }
 
-  /* DOT / HOT 监控：占据卡片与状态灯之间的全部空间，行加粗，底部紧贴状态灯 */
-  .dotpanel {
-    flex:1; min-height:0; display:flex; flex-direction:column; justify-content:flex-end;
-    gap:5px; padding-top:8px;
+  /* DOT / HOT 能量槽：整块背景填充 + 3.5s 续毒刻度 + 四段变色 */
+  .dotpanel { flex:1; min-height:0; display:flex; flex-direction:column; justify-content:flex-end; padding:6px 0; }
+  .dot-alert {
+    position:relative; height:56px; display:flex; align-items:center; gap:10px;
+    padding:0 12px; overflow:hidden;
+    border:1px solid rgba(56,189,248,.35); background:rgba(10,16,22,.9);
   }
-  .dotempty { font-size:11px; color:#2c4046; text-align:center; padding:4px 0; }
-  .dotempty.nodot { color:#ff8b3d; font-size:13px; }
-  .dotrow { display:flex; align-items:center; gap:7px; font-size:13px; min-height:26px; }
-  .dotrow img { width:22px; height:22px; object-fit:cover; flex:none; display:block; }
-  .dotrow .dotname { width:88px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .dotrow .dotwrap { flex:1; height:6px; background:#0d161a; position:relative; }
-  .dotrow .dotwrap > i { position:absolute; inset:0 auto 0 0; }
-  .dotrow .dottime { width:54px; text-align:right; font-variant-numeric:tabular-nums; }
-  .dotrow.ok { color:var(--gr); }
-  .dotrow.ok .dotwrap > i { background:var(--gr); }
-  .dotrow.warn { color:var(--am); }
-  .dotrow.warn .dotwrap > i { background:var(--am); }
-  .dotrow.crit { color:var(--rd); }
-  .dotrow.crit .dotwrap > i { background:var(--rd); }
+  /* 剩余时间进度：铺满背景 */
+  .dot-fill {
+    position:absolute; inset:0 auto 0 0; width:0%;
+    background:rgba(16,185,129,.26); border-right:2px solid #10b981;
+    transition:width .08s linear; pointer-events:none;
+  }
+  /* 3.5s 续毒警戒刻度线（3.5/30 ≈ 11.7%） */
+  .dot-alert::after {
+    content:""; position:absolute; left:11.7%; top:0; bottom:0; width:1px;
+    background:rgba(255,255,255,.45); pointer-events:none;
+  }
+  .dot-icon { position:relative; z-index:1; width:36px; height:36px; object-fit:cover; flex:none; display:none; }
+  .dot-alert.has-icon .dot-icon { display:block; }
+  .dot-name { position:relative; z-index:1; flex:1; font-size:13px; color:#cfe3e6;
+              overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dot-timer { position:relative; z-index:1; font-size:30px; font-weight:700;
+               font-variant-numeric:tabular-nums; color:#34d399; line-height:1; }
+  .dot-alert.ally { opacity:.45; }
+  .dot-alert.warn { border-color:#f59e0b; }
+  .dot-alert.warn .dot-fill { background:rgba(245,158,11,.30); border-right-color:#fbbf24; }
+  .dot-alert.warn .dot-timer { color:#fbbf24; }
+  .dot-alert.urgent { border-color:#ef4444; animation:dotPulse .6s infinite alternate; }
+  .dot-alert.urgent .dot-fill { background:rgba(239,68,68,.38); border-right-color:#f87171; }
+  .dot-alert.urgent .dot-timer { color:#fca5a5; }
+  .dot-alert.missing {
+    border:1.5px solid #ef4444;
+    background:repeating-linear-gradient(-45deg,
+      rgba(127,29,29,.55) 0 8px, rgba(69,10,10,.55) 8px 16px);
+    animation:dotPulse .7s infinite alternate;
+  }
+  .dot-alert.missing .dot-timer { color:#fecaca; letter-spacing:1px; font-size:22px; }
+  .dot-alert.missing .dot-name { color:#fecaca; }
+  @keyframes dotPulse {
+    from { box-shadow: inset 0 0 8px rgba(239,68,68,.35); }
+    to   { box-shadow: inset 0 0 22px rgba(239,68,68,.85); }
+  }
   .rlights { display:flex; gap:5px; }
   .rlight { flex:1; text-align:center; font-size:10px; padding:2px 0; border:1px solid #223a42; color:#3a4c52; }
   .rlight.on { border-color:var(--gr); color:var(--gr); }
@@ -437,7 +461,14 @@
             <span class="drawinfo" id="reactor-draw"></span>
           </div>
           <div id="reactor" class="reactor-body"></div>
-          <div class="dotpanel" id="r-dotpanel"></div>
+          <div class="dotpanel">
+            <div class="dot-alert" id="dotcard">
+              <i class="dot-fill" id="dac-fill"></i>
+              <img class="dot-icon" id="dac-icon" alt="">
+              <span class="dot-name" id="dac-name">—</span>
+              <span class="dot-timer" id="dac-timer">—</span>
+            </div>
+          </div>
           <div class="reactor-extra">
             <div class="rlights" id="r-lights"></div>
             <div class="rmeta" id="r-cohealer"></div>
@@ -878,49 +909,83 @@ function applyTarget(t, prefix, withDots) {
   }
 }
 
-/* ---------------- DOT / HOT 监控（反应炉下方） ---------------- */
-function renderDots(t) {
-  const el = $('r-dotpanel');
+/* ---------------- DOT / HOT 能量槽 ---------------- */
+let lastDotRemaining = null;
+
+function sfxDotWarn() {
+  tone(1046, 45, 'square', 0.03);
+  setTimeout(() => tone(1318, 55, 'square', 0.028), 70);
+}
+
+function renderDotCard(t) {
+  const card = $('dotcard');
+  const icon = $('dac-icon');
+  const nameEl = $('dac-name');
+  const timer = $('dac-timer');
+  const fill = $('dac-fill');
+
+  card.classList.remove('warn', 'urgent', 'missing', 'ally', 'has-icon');
+  fill.style.width = '0%';
+  icon.removeAttribute('src');
 
   if (!t || !t.entityId) {
-    el.innerHTML = '<div class="dotempty">无目标</div>';
+    card.classList.add('ally');
+    nameEl.textContent = '无目标';
+    timer.textContent = '—';
+    lastDotRemaining = null;
     return;
   }
 
   if (!t.isHostileTarget) {
-    el.innerHTML = '<div class="dotempty">目标是队友 · 不监控 DOT</div>';
+    card.classList.add('ally');
+    nameEl.textContent = '目标是队友';
+    timer.textContent = '—';
+    lastDotRemaining = null;
     return;
   }
 
   const own = (t.ownStatuses || [])
     .filter(x => x.remaining > 0)
-    .sort((a, b) => a.remaining - b.remaining)
-    .slice(0, 3);
+    .sort((a, b) => a.remaining - b.remaining);
 
   if (own.length === 0) {
-    el.innerHTML = '<div class="dotempty nodot">NO DOT / HOT</div>';
+    card.classList.add('missing');
+    nameEl.textContent = 'NO DOT / HOT';
+    timer.textContent = 'NO DOT';
+    lastDotRemaining = null;
     return;
   }
 
-  el.innerHTML = own.map(st => {
-    const rem = st.remaining;
-    const cls = rem >= 15 ? 'ok' : rem >= 5 ? 'warn' : 'crit';
-    const width = Math.min(100, (rem / 30) * 100);
-    const icon = st.iconId ? `<img src="/api/icon/${st.iconId}.png" alt="">` : '';
-    const name = esc(st.name || ('#' + st.id));
-    return `<div class="dotrow ${cls}" title="${name}">
-      ${icon}
-      <span class="dotname">${name}</span>
-      <span class="dotwrap"><i style="width:${width}%"></i></span>
-      <span class="dottime">${rem.toFixed(1)}s</span>
-    </div>`;
-  }).join('');
+  const st = own[0];
+  const rem = st.remaining;
+
+  nameEl.textContent = st.name || ('#' + st.id);
+  timer.textContent = rem.toFixed(1) + 's';
+  fill.style.width = Math.min(100, (rem / 30) * 100) + '%';
+
+  if (st.iconId) {
+    icon.src = `/api/icon/${st.iconId}.png`;
+    card.classList.add('has-icon');
+  }
+
+  if (rem <= 3.5) {
+    card.classList.add('urgent');
+  } else if (rem <= 5) {
+    card.classList.add('warn');
+  }
+
+  // 跌破 3.5 秒的那一下响一声（每次周期只响一次）
+  if (lastDotRemaining !== null && lastDotRemaining > 3.5 && rem <= 3.5) {
+    sfxDotWarn();
+  }
+
+  lastDotRemaining = rem;
 }
 
 function renderRadar(s) {
   applyTarget(s.target, 'r-t', true);
   applyTarget(s.focus, 'r-f', false);
-  renderDots(s.target);
+  renderDotCard(s.target);
 }
 
 /* ---------------- 反应炉附加：状态灯 / 搭档 / 计数 ---------------- */
@@ -1027,6 +1092,7 @@ function renderGauge(g) {
   const body = $('reactor');
   const drawEl = $('reactor-draw');
   $('reactor-job').textContent = g && g.job ? (g.note ? `${g.job} · ${g.note}` : g.job) : '';
+  $('reactor-job').title = (g && g.debug) ? g.debug : '';
 
   // 占星抽卡轮次 / CD
   if (g && g.drawNext) {

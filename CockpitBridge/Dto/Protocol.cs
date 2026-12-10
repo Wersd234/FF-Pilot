@@ -50,6 +50,9 @@ public sealed class GaugeDto
     /// <summary>抽卡是否已就绪（55 秒 CD 走完）。</summary>
     public bool DrawReady { get; set; }
 
+    /// <summary>原始枚举值，仅用于悬停核对（如 ActiveDraw 与三张卡的枚举名）。</summary>
+    public string Debug { get; set; } = string.Empty;
+
     public List<GaugePartDto> Parts { get; set; } = new();
 }
 

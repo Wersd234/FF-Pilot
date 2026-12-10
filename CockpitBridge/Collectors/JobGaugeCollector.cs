@@ -138,6 +138,7 @@ public sealed class JobGaugeCollector
             DrawNext = astral ? "灵极抽卡" : "星极抽卡",
             DrawCooldown = drawRemaining,
             DrawReady = drawRemaining <= 0.05,
+            Debug = $"ActiveDraw={g.ActiveDraw} card1={g.Card1} card2={g.Card2} card3={g.Card3} crown={g.DrawnCrownCard}",
             Parts =
             {
                 CardSlot("出卡 I", g.Card1, "出卡I"),
