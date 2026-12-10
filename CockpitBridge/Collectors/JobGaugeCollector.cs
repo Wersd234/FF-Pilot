@@ -32,6 +32,11 @@ public sealed class JobGaugeCollector
         "王冠之领主", "王冠之贵妇",
     };
 
+    /// <summary>真正的出卡动作（卡牌效果本身不可直接施放，必须走出卡 I/II/III 与小奥秘卡）。</summary>
+    private static readonly string[] PlayActionNames = { "出卡I", "出卡II", "出卡III", "小奥秘卡" };
+
+    private readonly Dictionary<string, uint> playActionIds = new();
+
     public JobGaugeCollector(IJobGauges gauges, IPlayerState playerState, IDataManager dataManager, IPluginLog log)
     {
         this.gauges = gauges;
@@ -135,10 +140,10 @@ public sealed class JobGaugeCollector
             DrawReady = drawRemaining <= 0.05,
             Parts =
             {
-                CardSlot("出卡 I", g.Card1),
-                CardSlot("出卡 II", g.Card2),
-                CardSlot("出卡 III", g.Card3),
-                CardSlot("小奥秘", g.DrawnCrownCard),
+                CardSlot("出卡 I", g.Card1, "出卡I"),
+                CardSlot("出卡 II", g.Card2, "出卡II"),
+                CardSlot("出卡 III", g.Card3, "出卡III"),
+                CardSlot("小奥秘", g.DrawnCrownCard, "小奥秘卡"),
             },
         };
     }
@@ -249,6 +254,13 @@ public sealed class JobGaugeCollector
                     this.cardIcons[name] = action.Icon;
                     this.cardActionIds[name] = id;
                 }
+
+                // 同名动作有历史版本，取 id 最大的那个（当前版本在表尾）
+                if (Array.IndexOf(PlayActionNames, name) >= 0
+                    && (!this.playActionIds.TryGetValue(name, out var existing) || id > existing))
+                {
+                    this.playActionIds[name] = id;
+                }
             }
 
             this.log.Information(
@@ -260,17 +272,26 @@ public sealed class JobGaugeCollector
         }
     }
 
-    private GaugePartDto CardSlot(string slot, CardType card)
+    private GaugePartDto CardSlot(string slot, CardType card, string playActionName)
     {
         this.ResolveCardIcons();
 
         var (name, effect, tone) = CardInfo(card);
         uint iconId = 0;
-        uint actionId = 0;
         var actionName = CardActionName(card);
         if (actionName.Length > 0)
         {
             this.cardIcons.TryGetValue(actionName, out iconId);
+        }
+
+        // 点击施放用的是「出卡 I/II/III / 小奥秘卡」，不是卡牌效果本身
+        uint actionId = 0;
+        if (this.playActionIds.TryGetValue(playActionName, out var playId))
+        {
+            actionId = playId;
+        }
+        else if (actionName.Length > 0)
+        {
             this.cardActionIds.TryGetValue(actionName, out actionId);
         }
 
