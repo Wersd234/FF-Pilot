@@ -61,6 +61,7 @@
 | [docs/05-roadmap.md](docs/05-roadmap.md) | 里程碑 M1–M4：交付物、验收标准、实机测试步骤 | 所有人 |
 | [docs/06-compliance-and-risk.md](docs/06-compliance-and-risk.md) | 合规边界与风险登记表 | 立项 / 评审 |
 | [docs/07-m0-findings.md](docs/07-m0-findings.md) | **M0 实测结论**：本机环境、显示器与触摸、已核实的 Dalamud/CS API 签名 | 所有人（编码前必读） |
+| [docs/08-backlog.md](docs/08-backlog.md) | 待办与已知限制：打包分发、CD/充能/Proc、数据完整性、多屏边界、工程债 | 所有人 |
 
 ---
 
@@ -124,6 +125,8 @@ FF-Pilot/
 3. ~~副屏是否独立触摸设备~~ → 是，且主屏也带触摸；光标锚定为必需项，方案 B 收益更高。
 4. ~~热键栏映射范围~~ → 已定：右舱 **8 行 × 6 列 = 48 个可自由绑定的格子**（每格绑「热键栏 N 第 M 格」，行 = 队友），见 [01 §4.3](docs/01-design.md)。
 5. **副屏 DPI 缩放**：影响 `SetCursorPos` 与坐标换算，M3 前实测。
+
+> 其余待办（打包分发、CD/充能/Proc、数据完整性、多屏边界、工程债）统一记在 [docs/08-backlog.md](docs/08-backlog.md)。
 
 ---
 
