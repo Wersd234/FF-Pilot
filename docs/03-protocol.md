@@ -136,7 +136,7 @@ Host: 127.0.0.1:37990
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
-| `entityId` | uint64 | 实体 ID；`0` 表示无 |
+| `entityId` | uint32 | 实体 ID；`0` 表示无（`IPartyMember.EntityId` 为 `uint32`） |
 | `name` | string | 角色名（含服务器后缀可选，默认不带） |
 | `jobAbbr` | string | 3 字母职业简称，如 `SGE` / `WAR` |
 | `role` | enum | `TANK` \| `HEALER` \| `DPS` \| `UNKNOWN` |
@@ -144,8 +144,8 @@ Host: 127.0.0.1:37990
 | `currentHp` / `maxHp` | int | 绝对值 |
 | `currentMp` / `maxMp` | int | 无 MP 职业两者皆为 `0` |
 | `isDead` | bool | HP 为 0 或处于死亡状态 |
-| `targetEntityId` | uint64 | 当前目标；`0` = 无 |
-| `focusEntityId` | uint64 | 焦点目标；`0` = 无 |
+| `targetEntityId` | uint32 | 当前目标；`0` = 无 |
+| `focusEntityId` | uint32 | 焦点目标；`0` = 无 |
 | `limitBreak.current/max` | int | 原始 LB 值（游戏内部单位） |
 | `limitBreak.bars` | number | 折算成 Bar 数（`0`–`3`，一位小数），**前端只显示这个** |
 | `limitBreak.available` | bool | 当前是否可释放 |
@@ -155,7 +155,7 @@ Host: 127.0.0.1:37990
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
 | `index` | int | **游戏内队伍顺序** `0`–`7`，前端必须按此排序，不得重排 |
-| `entityId` | uint64 | 用于 `target_member` |
+| `entityId` | uint32 | 用于 `target_member` |
 | `name` | string | 显示名；过长由前端截断 |
 | `jobAbbr` | string | 3 字母简称 |
 | `role` | enum | 同上 |

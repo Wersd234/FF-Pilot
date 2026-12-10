@@ -57,6 +57,7 @@
 | [docs/04-focusless-shell.md](docs/04-focusless-shell.md) | 无焦点外壳专项：Win32 防夺焦、WebView2 内部窗口、光标锚定、验收脚本 | 客户端（最难部分） |
 | [docs/05-roadmap.md](docs/05-roadmap.md) | 里程碑 M1–M4：交付物、验收标准、实机测试步骤 | 所有人 |
 | [docs/06-compliance-and-risk.md](docs/06-compliance-and-risk.md) | 合规边界与风险登记表 | 立项 / 评审 |
+| [docs/07-m0-findings.md](docs/07-m0-findings.md) | **M0 实测结论**：本机环境、显示器与触摸、已核实的 Dalamud/CS API 签名 | 所有人（编码前必读） |
 
 ---
 
@@ -65,7 +66,9 @@
 ```text
 FF-Pilot/
 ├── README.md
-├── docs/                        # 设计 / 工程 / 协议 / 风险文档（当前阶段产物）
+├── docs/                        # 设计 / 工程 / 协议 / 风险 / M0 实测结论
+├── tools/
+│   └── Inspect-DalamudApi.ps1   # 离线读取本机 Dalamud API 签名（M0 工具，可复用）
 ├── CockpitBridge/               # [模块 1]  Dalamud C# 插件，运行在游戏进程内
 ├── CockpitShell/                # [模块 2]  无焦点触控桌面壳 (WinForms + WebView2)
 └── cockpit-ui/                  # [模块 3]  高达前端界面 (Vite + TypeScript)
@@ -104,6 +107,8 @@ FF-Pilot/
 
 - [x] SSH 远端已配置（`git@github.com:Wersd234/FF-Pilot.git`）
 - [x] 设计档案与工程规格（M0 文档）
+- [x] M0 接口核实：Dalamud 15.0.4.2 / CS 7.58.1 的 API 签名已实测确认（见 [docs/07](docs/07-m0-findings.md)）
+- [ ] 环境准备：装 .NET SDK 10 与 Node.js LTS（**M1 阻塞项**）
 - [ ] M1 通信骨架
 - [ ] M2 热键栏与图标
 - [ ] M3 无焦点外壳
@@ -111,7 +116,8 @@ FF-Pilot/
 
 ## 八、未决问题
 
-1. **图标来源**：纯本地解包（`ITextureReadbackProvider`）还是允许回退到在线图标 API 并落盘缓存？（影响 M2 工作量）
-2. **目标机器分辨率**：副屏物理分辨率与 DPI 需要实测，以确定 `16:6` 基准视口是否成立。
-3. **副屏是否独立触摸设备**：决定是否必须走「宿主层命中测试」兜底方案（见 04 文档方案 B）。
-4. **热键栏映射范围**：默认镜像 2 条还是 3 条热键栏（44% 宽度下 3×5 与 3×6 的取舍）。
+1. ~~图标来源~~ → 已定：`GetFromGameIcon` + `GetRawImageAsync` + Dalamud 内置 PNG 编码器，无第三方图像库。
+2. ~~副屏分辨率~~ → 已实测 1920×720（16:6），视口基准按此设定。
+3. ~~副屏是否独立触摸设备~~ → 是，且主屏也带触摸；光标锚定为必需项，方案 B 收益更高。
+4. **热键栏映射范围**：默认镜像 2 条还是 3 条热键栏（44% 宽度下 5×3 与 5×4 的取舍）——待确认。
+5. **副屏 DPI 缩放**：影响 `SetCursorPos` 与坐标换算，M3 前实测。

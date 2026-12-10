@@ -149,17 +149,22 @@ FF-Pilot/
 - 职业简称、等级、`Target` / `FocusTarget` 的 `EntityId`；
 - 极限技：读取 `PartyList` 之外的 LB 槽（`ActionManager` 或 UI 数据）。⚠ 若取不到数值，退化方案：只显示"可用 / 不可用"，由 LB 热键栏槽位的 `isUsable` 决定。
 
-**`HotbarCollector`（unsafe）**
-- `RaptureHotbarModule.Instance()` → `StandardHotbars[0..9]` 对应游戏热键栏 1–10；
-- 每个槽读 `CommandType`（`Action` / `Macro` / `Item` / `GeneralAction` / `GearSet` / `Emote`…）与 `CommandId`；
-- **图标 ID 统一解析**：
-  - `Action` → `Lumina` 的 `Action` 表 `Icon`（并对已调整 ID 求值，见下）；
-  - `Macro` → 固定宏图标；
-  - `Item` → `Item` 表 `Icon`；
-  - `GearSet` → 职业图标。
-- **连击 / 变身替换**：`ActionManager.GetAdjustedActionId(rawActionId)` 得到当前实际生效的 Action，用它去查图标与 CD。这是"1-2-3 连击图标跟着变"的唯一正确做法。
-- **冷却**：`ICooldown`（`ActionManager` 的冷却组查询）→ `IsCooldown` / `Elapsed` / `Total` / `Remaining`；充能技能用 `MaxCharges` / `Charges`。⚠ 函数名随版本微调，请在 IDE 中跳转确认。
-- **Proc 判定**：优先用 `IUnlockState`/`ActionManager` 提供的可用性（`IsActionUnlocked` + `IsUsable`），其次读 `ActionManager` 的 Proc 标志。⚠ 若无稳定来源，M2 先做 `isUsable` 变色，M4 再补 Proc 流光。
+**`HotbarCollector`（unsafe）** — 签名已按本机 CS 7.58.1 核实
+
+- `RaptureHotbarModule.Instance()` → `StandardHotbars`（`Span<Hotbar>`），索引 `0..9` 对应游戏热键栏 1–10；
+- 每个槽位读 `HotbarSlot` 的**公开字段**：`CommandType`（`HotbarSlotType` 枚举）、`CommandId`、`IconId`、`ApparentActionId`、`UsesGeneralDragDropType`；
+- **空槽**：直接读属性 `HotbarSlot.IsEmpty`；
+- **图标**：直接读 `HotbarSlot.IconId`——**不需要自己查 Excel**。备用路径 `GetIconIdForSlot(slotType, actionId)`；
+- **连击 / 变身替换**：槽位上的 `ApparentActionId` 已经是"当前实际生效的技能"（引擎自己算好的），无需调用 `GetAdjustedActionId`；后者留作交叉验证；
+- **冷却**：
+  - 槽位级（推荐，省事）：`GetSlotActionCooldownPercentage(int* outCooldownSecondsLeft, int a3)` → 剩余秒；
+  - 精确级（帧精度）：`ActionManager.GetRecastGroupDetail(recastGroup) → RecastDetail*`，读 `IsActive / Elapsed / Total`（均为 float 秒）；
+  - 充能层数：`GetApparentIconRecastCharges()`。
+- **可用性**：`IsSlotUsable(slotType, actionId)`，射程另见 `IsSlotActionTargetInRange()`；
+- **Proc 高亮**：`IsActionHighlighted(slotType, commandId)` —— 引擎原生判定，**不需要自己推连击状态**；
+- **显示名**：`GetDisplayNameForSlot(slotType, actionId)`（仅 tooltip 需要，可省略）。
+
+> 这一组接口的存在意味着 M2 的"图标 + CD + Proc + 充能"全部有官方原生来源，不需要任何启发式推导。
 
 ### 4.4 执行（`GameActionExecutor`）
 
@@ -196,9 +201,9 @@ private async Task HandleCommand(CockpitCommand cmd)
 
 ### 4.5 图标服务（`IconExporter`）
 
-1. 主线程 `ITextureProvider.GetFromGameIcon(new GameIconLookup(iconId))`；
-2. 通过 `ITextureReadbackProvider` 取 RGBA 字节与宽高；
-3. `SkiaSharp` / `ImageSharp` 编码 PNG（选 `ImageSharp` 可纯托管，避免 native 依赖）；
+1. 主线程 `ITextureProvider.GetFromGameIcon(new GameIconLookup(iconId))` → `ISharedImmediateTexture`；
+2. 取 `IDalamudTextureWrap`，调用 `ITextureReadbackProvider.GetRawImageAsync(wrap, ...)` → `(RawImageSpecification, byte[])`（RGBA）；
+3. **编码交给 Dalamud**：启动时 `GetSupportedImageEncoderInfos()` 挑出 `Extensions` 含 `png` 的 `IBitmapCodecInfo`，拿到它的 `ContainerGuid`，然后 `SaveToFileAsync(wrap, pngCodec.ContainerGuid, path, ...)` 直接落盘 PNG。**不引入 ImageSharp / SkiaSharp**（少两个依赖、少一次 native 加载）；
 4. 写 `%TEMP%\MS-HUD\icons\{iconId}.png`，内存字典缓存 `iconId → byte[]`；
 5. HTTP 响应 `Content-Type: image/png`、`Cache-Control: public, max-age=86400`、支持 `ETag`。
 
@@ -296,23 +301,28 @@ class SlotView {
 
 ## 9. 兼容矩阵与待核实项
 
-| 组件 | 目标版本 | 风险 |
+| 组件 | 实测版本（2026-12-10） | 状态 |
 | :--- | :--- | :--- |
-| .NET | 10（与 SDK 对齐） | 若 SDK 仍锁 .NET 9，整体降级到 9 |
-| Dalamud API Level | 14 或 15（取当前正式版） | ⚠ `IClientState.LocalPlayer` 在部分版本移除，需改用 `IPlayerState` / `IObjectTable.LocalPlayer` |
-| FFXIV 客户端 | 7.x 当前小版本 | ⚠ FFXIVClientStructs 字段漂移 |
-| WebView2 Runtime | Evergreen | 需检测未安装时提示下载 |
-| Windows | 10 22H2+ / 11 | 触摸 API 行为差异 |
+| Windows | 11 build 26300 | ✅ |
+| .NET 运行时 | 6.0.36 / 8.0.21 / **10.0.8** + WindowsDesktop 10.0.8 | ✅ |
+| **.NET SDK** | **未安装** | ❌ 需装 SDK 10 才能 `dotnet build` |
+| **Node.js** | **未安装** | ❌ 需装 LTS 才能构建前端 |
+| Dalamud | **15.0.4.2（API Level 15）** | ✅ 用 `Dalamud.NET.Sdk` 15.x |
+| FFXIVClientStructs | **7.58.1.9614** | ✅ |
+| 游戏 | `D:\FF14\game`，ver `2026.11.25` | ✅ |
+| WebView2 Runtime | **158.0.4370.61** | ✅ 无需用户再装 |
 
-**待核实清单（实现前逐条确认，避免返工）**
+**待核实清单（M0 已完成，见 [07-m0-findings.md](07-m0-findings.md)）**
 
-1. 当前 Dalamud API Level 与对应 `Dalamud.NET.Sdk` 版本号；
-2. `IPlayerState` / `IObjectTable.LocalPlayer` 的确切成员名；
-3. `IBattleChara` 是否直接暴露护盾百分比；否则 `Character*` 的字段名与偏移；
-4. `ITextureReadbackProvider` 的实际可用性与调用签名；
-5. `ActionManager` 冷却查询的函数名与返回结构；
-6. `RaptureHotbarModule` 触发槽位的正确入口（`ExecuteSlot` / `ExecuteAction` 之类的精确名）；
-7. 副屏的物理分辨率、DPI 缩放与是否为独立触摸设备。
+| # | 问题 | 结论 |
+| :-- | :--- | :--- |
+| 1 | Dalamud API Level / SDK 版本 | **API 15 / Dalamud 15.0.4.2** |
+| 2 | 本地玩家入口 | **`IObjectTable.LocalPlayer`**；`IPlayerState` 提供职业/等级 |
+| 3 | 护盾百分比 | **`Character.ShieldValue`（byte，即 0–100）** |
+| 4 | 图标导出 | **`GetFromGameIcon` → `GetRawImageAsync` → `SaveToFileAsync(wrap, pngCodec.ContainerGuid, path)`**，无需第三方图像库 |
+| 5 | 冷却查询 | **`ActionManager.GetRecastGroupDetail(int) → RecastDetail{IsActive,Elapsed,Total}`**，槽位级用 `GetSlotActionCooldownPercentage` |
+| 6 | 热键栏触发入口 | **`RaptureHotbarModule.ExecuteSlotById(uint hotbarId, uint slotId)`** |
+| 7 | 副屏参数 | **1920×720，16:6，独立触摸屏，位于主屏下方** |
 
 ---
 

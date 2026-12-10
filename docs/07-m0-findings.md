@@ -1,0 +1,127 @@
+# 07 · M0 实测结论（本机事实清单）
+
+**执行日期**：2026-12-10
+**方法**：`tools/Inspect-DalamudApi.ps1`（读本机已安装程序集的元数据）+ 系统 API 枚举
+**结论**：M0 的 7 条待核实项中 **5 条已由实测确认**，2 条需在游戏内确认。本文档取代 `02-engineering.md` §9 的假设。
+
+---
+
+## 1. 环境实测
+
+| 项 | 实测值 | 状态 |
+| :--- | :--- | :--- |
+| 操作系统 | Windows NT 10.0.**26300**（Windows 11） | ✅ |
+| 启动器 | **XIVLauncherCN 6.8.1**（便携版，`C:\Users\rongz\Downloads\XIVLauncherCN-win-Portable`） | ✅ |
+| 配置目录 | `%APPDATA%\XIVLauncherCN` | ✅ |
+| 游戏 | `D:\FF14\game\ffxiv_dx11.exe`，`ffxivgame.ver` = `2026.11.25.0000.0000` | ✅ |
+| Dalamud | **15.0.4.2**（API Level **15**），位于 `addon\Hooks\15.0.4.2` | ✅ |
+| FFXIVClientStructs | **7.58.1.9614**（随 Dalamud 分发） | ✅ |
+| 已装插件 | 仅 `DcTraveler` | ✅ |
+| ReShade | 有（`game\dxgi.dll`）→ 与 WebView2 无冲突，但与 Dalamud 注入顺序相关 | ⚠ 记录 |
+| WebView2 Runtime | **158.0.4370.61**（已装，无需用户再装） | ✅ |
+| .NET 运行时 | 6.0.36 / 8.0.21 / **10.0.8** + WindowsDesktop 10.0.8 | ✅ |
+| **.NET SDK** | **未安装（0 个 SDK）** | ❌ **M1 阻塞项** |
+| **Node.js / npm** | **未安装** | ❌ **M1/M4 阻塞项** |
+
+> 结论：写代码前必须补两样东西——**.NET SDK 10**（编译插件与外壳）与 **Node.js LTS**（构建前端）。运行时已有，SDK 没有，`dotnet build` 现在会直接失败。
+
+### 1.1 显示器与触摸（关键，直接影响 04 文档）
+
+| 显示器 | 分辨率（逻辑） | 位置 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `\\.\DISPLAY1`（主） | **1280 × 800** | (0, 0) | 笔记本内屏，物理 **2560×1600**，缩放 **200%**（GPU 报告 2560×1600） |
+| `\\.\DISPLAY2`（副） | **1920 × 720** | (1600, 1600) | 下方横置，**正好 16:6**，与设计基准一致 |
+
+- 面板识别：`TMA / TL134ADXP03`（13.4" 内屏）、`GRA / 12.3FHD`（12.3" 外接）；
+- 显卡：AMD Radeon 8060S（Strix Halo 级 APU）；
+- **触摸**：`SM_DIGITIZER = 197`（支持触摸 + 多点）、`SM_MAXIMUMTOUCHES = 15`，设备管理器中有 **两个**「符合 HID 标准的触摸屏」→ **主副屏都可触摸**。
+
+**影响 1**：视口基准从 `1920×600` 修正为 **`1920×720`**（16:6 成立）。
+**影响 2**：副屏是独立触摸设备，但 Windows 仍会把触点映射为鼠标位置 → [04 文档](04-focusless-shell.md) 的光标锚定是**必需项**，不是可选优化。
+**影响 3**：两台设备都是触摸屏，方案 B（宿主层命中测试）的收益更高：WebView2 完全不接输入，规避 Chromium 焦点路径。
+
+---
+
+## 2. API 事实（已核实，可直接编码）
+
+> 以下签名摘自本机 `Dalamud.dll 15.0.4.2` 与 `FFXIVClientStructs.dll 7.58.1.9614` 的元数据，非文档推测。
+
+### 2.1 服务与状态
+
+| 事实 | 签名 | 影响 |
+| :--- | :--- | :--- |
+| 本地玩家在 `IObjectTable` 上 | `IObjectTable.LocalPlayer` → `IPlayerCharacter` | 设计文档的判断正确：`IClientState` 无 `LocalPlayer`，用 `IObjectTable.LocalPlayer` |
+| 玩家静态信息 | `IPlayerState`：`IsLoaded / CharacterName / EntityId(uint) / ContentId(ulong) / ClassJob(RowRef) / Level(short) / IsLoaded` | 职业与等级从 `IPlayerState` 取，**不要**从 `IClientState` 取 |
+| 目标读写 | `ITargetManager.Target / FocusTarget / MouseOverTarget / SoftTarget / PreviousTarget`（均可写） | `clear_target` = `Target = null`；`target_focus` = `FocusTarget = Target` |
+| 队伍 | `IPartyList`：`Length(int) / PartyLeaderIndex(uint) / IsAlliance / Item[int]（indexer）` | 未组队 `Length == 0`，与设计一致 |
+| 队员 | `IPartyMember`：`EntityId(**uint32**) / ObjectId / ContentId / Name(SeString) / ClassJob(RowRef) / Level(**byte**) / CurrentHP(**uint32**) / MaxHP / CurrentMP(**uint16**) / MaxMP / Statuses(StatusList) / GameObject / Position(intPtr/Vector3) / World / Territory` | ⚠ **`EntityId` 是 uint32，不是 uint64** → 协议字段类型要改 |
+| 敌人/队友对象查找 | `IObjectTable.SearchByEntityId(uint32)` / `SearchById(uint64)` | 用 `SearchByEntityId` |
+| 状态效果 | `IStatus`：`StatusId(uint) / GameData(RowRef<Status>) / Param(uint16, 层数) / RemainingTime(float) / SourceId / SourceObject` | ✅ 设计可用；**没有 `IsDebuff`**，需从 `Status` 表判定（见 §4 待办） |
+| 状态列表 | `StatusList`：`Length / Item[int] / GetEnumerator()` | 遍历前先判 `Length`，避免访问空槽 |
+
+### 2.2 热键栏与冷却（M2 的全部难点，已解决）
+
+| 事实 | 签名 | 影响 |
+| :--- | :--- | :--- |
+| 触发槽位 | `RaptureHotbarModule.ExecuteSlotById(uint hotbarId, uint slotId) → byte` | **这就是执行入口**，兼容宏/换装/物品。`hotbarId` 0 基 |
+| 备用触发 | `ExecuteSlot(HotbarSlot* slot) → byte` | 已知槽位指针时用 |
+| 热键栏容器 | `RaptureHotbarModule.StandardHotbars → Span<Hotbar>` | 索引 0–9 对应游戏热键栏 1–10 |
+| 槽位字段 | `HotbarSlot`：`CommandId(uint32) / CommandType(HotbarSlotType) / **IconId(uint32)** / ApparentActionId / OriginalApparentActionId / ApparentSlotType / IsLoaded / CostValue / CostType` | **图标直接读 `IconId`，不需要自己查 Excel**；`ApparentActionId` 就是连击替换后的 ID |
+| 空槽 | `HotbarSlot.IsEmpty`（属性） | 不需要自己判 `CommandId == 0` |
+| 可用性 | `HotbarSlot.IsSlotUsable(slotType, actionId)`、`IsSlotActionTargetInRange()` | → 协议 `isUsable` |
+| **Proc 高亮** | `HotbarSlot.IsActionHighlighted(slotType, commandId)` | → 协议 `isProc`，**不用自己推连击状态** |
+| **充能层数** | `HotbarSlot.GetApparentIconRecastCharges()` | → 协议 `charges` |
+| **剩余冷却秒** | `HotbarSlot.GetSlotActionCooldownPercentage(int* outCooldownSecondsLeft, int a3)` | → 协议 `cooldownRemaining`（注意是 `int` 秒，精度 1s，见 §4） |
+| 冷却组详情 | `ActionManager.GetRecastGroupDetail(int recastGroup) → RecastDetail*`；`RecastDetail { IsActive(bool), ActionId(uint), Elapsed(float), Total(float) }` | 帧级精度的 CD 走这里（`Elapsed/Total` 是 float 秒） |
+| 连击替换 | `ActionManager.GetAdjustedActionId(uint actionId) → uint` | 已由 `ApparentActionId` 覆盖，二者可交叉验证 |
+| 图标 ID 反查 | `HotbarSlot.GetIconIdForSlot(slotType, actionId)`、`GetDisplayNameForSlot(...)`、`GetCostTextForSlot(...)` | 备用路径 |
+
+> **重要简化**：原设计里"自己查 Excel 算图标 ID"这一步**整个不需要**——槽位自带 `IconId` 与 `ApparentActionId`。M2 的工作量因此下降。
+
+### 2.3 护盾与图标导出
+
+| 事实 | 签名 | 影响 |
+| :--- | :--- | :--- |
+| 护盾 | `FFXIVClientStructs...Character.ShieldValue`（**byte**，即百分比）；`BattleChara` / `CharacterData` 同名 | ✅ 设计可行：`ShieldValue` 直接就是 0–100 |
+| 取纹理 | `ITextureProvider.GetFromGameIcon(GameIconLookup) → ISharedImmediateTexture` | ✅ |
+| 取像素 | `ITextureReadbackProvider.GetRawImageAsync(wrap, ...) → Task<(RawImageSpecification, byte[])>` | ✅ |
+| **直接存 PNG** | `ITextureReadbackProvider.SaveToFileAsync(wrap, **Guid containerGuid**, string path, ...)` + `GetSupportedImageEncoderInfos() → IEnumerable<IBitmapCodecInfo{ Name, ContainerGuid, Extensions, MimeTypes }>` | 🔥 **不需要 ImageSharp/SkiaSharp**：从编码器列表里挑 PNG 的 `ContainerGuid`，让 Dalamud 自己编码落盘 |
+
+### 2.4 线程
+
+`IFramework.RunOnFrameworkThread(...)` 存在（`Dalamud.Plugin.Services.IFramework`），与设计一致：**所有读写游戏状态的操作必须经它**。
+
+---
+
+## 3. 文档需要同步修改的点（已执行）
+
+| 位置 | 原假设 | 实测后 |
+| :--- | :--- | :--- |
+| 01 §3 视口 | `1920×600` | **`1920×720`** |
+| 01 §3 副屏 | "10.5 寸，需实测" | **12.3" 外接，1920×720，位于主屏下方** |
+| 03 `player.entityId` / `party[].entityId` / `targetEntityId` | `uint64` | **`uint32`** |
+| 02 §4.5 图标 | ImageSharp 编码 | **Dalamud 内置编码器（`IBitmapCodecInfo.ContainerGuid`）** |
+| 02 §4.3 热键栏 | 自己查 Excel 图标 + 推连击 | **`IconId` / `ApparentActionId` / `IsActionHighlighted`** |
+| 02 §9 待核实清单 | 7 条假设 | **5 条已核实**，见本文档 |
+
+---
+
+## 4. 仍待确认（需要你，或 M1 运行时观测）
+
+| # | 问题 | 为什么需要 | 怎么确认 |
+| :-- | :--- | :--- | :--- |
+| Q1 | 副屏的 DPI 缩放是多少？ | 决定 `SetCursorPos` 与坐标换算是否需要额外处理 | 显示设置 → 副屏「缩放」；或跑一次 `GetDpiForMonitor` |
+| Q2 | 副屏触控时，鼠标指针是否真的会移动？ | 若驱动把触点当笔而非鼠标，光标锚定可省一半工作 | 打开「鼠标设置」看光标，点一次副屏，观察是否跳过去 |
+| Q3 | 游戏内热键栏打算镜像哪几条？ | 决定右舱 5×3 还是 5×4 | 游戏内热键栏设置，截图或直接说编号（1–10） |
+| Q4 | 游戏用全屏独占还是无边框窗口？ | 独占全屏下副屏点击可能引起 DWM 模式切换 | 系统设置 → 画面设置 |
+| Q5 | 是否使用右键调视角？ | 直接决定 `ClipCursor` 失效场景是否会命中 | 自己操作习惯 |
+
+**这几条不影响 M1 开工**（M1 不碰副屏与光标），只影响 M3 的实现细节。
+
+---
+
+## 5. 下一动作
+
+1. 装 **.NET SDK 10** 与 **Node.js LTS**（M1 阻塞项）；
+2. 回复 Q3（镜像哪几条热键栏），我据此把 `Configuration` 默认值写死；
+3. 我出 M1 骨架：`CockpitBridge.csproj` + 清单 + `Plugin.cs` + `PartyCollector` + `SelfCollector` + `LocalBridgeServer` + `ui/debug.html`。
