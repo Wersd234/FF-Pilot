@@ -1,10 +1,10 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using WebView2Control = Microsoft.Web.WebView2.WinForms.WebView2;
@@ -17,6 +17,8 @@ namespace CockpitShell;
 /// 关键点（详见 docs/04-focusless-shell.md）：
 ///  - WS_EX_NOACTIVATE + WM_MOUSEACTIVATE → MA_NOACTIVATE：点击不激活窗口，游戏不失焦；
 ///  - Chromium 子窗口不继承父窗口的扩展样式，必须逐个补 WS_EX_NOACTIVATE（定时重扫）；
+///  - 光标守门：只挡住 cockpit 这一块屏，其他显示器照常可用（不能用 ClipCursor，
+///    它只能锁一个矩形，多屏环境下会把别的屏也一起锁死）；
 ///  - 托盘菜单负责"重新加载 / 退出"，因为窗口本身拿不到键盘焦点。
 /// </summary>
 public sealed class MainForm : Form
@@ -36,15 +38,18 @@ public sealed class MainForm : Form
     private bool lastNavigationOk;
     private DateTime lastNavigationAt = DateTime.MinValue;
 
-    /// <summary>最近一次「光标停在主屏」的位置；副屏上的坐标一律不记录。</summary>
-    private Point? lastPrimaryCursor;
+    /// <summary>最近一次「光标不在 cockpit 屏上」的位置。</summary>
+    private Point? lastSafeCursor;
+
+    /// <summary>cockpit 覆盖的屏幕矩形（物理像素）。</summary>
+    private Rectangle cockpitBounds;
+
     private bool anchorCursor;
-
-    /// <summary>把系统光标锁在主屏内，副屏触摸时就不再有"光标被拽下去"的动作。</summary>
-    private bool clipCursor;
-
-    private bool clipWarned;
-    private ToolStripMenuItem? clipMenuItem;
+    private bool guardCursor;
+    private volatile bool guardSuppress;
+    private volatile bool stopping;
+    private Thread? guardThread;
+    private ToolStripMenuItem? guardMenuItem;
 
     public MainForm(string[] args)
     {
@@ -69,10 +74,6 @@ public sealed class MainForm : Form
         this.housekeeping.Tick += (_, _) => this.Housekeeping();
         this.cursorTracker.Tick += (_, _) => this.TrackCursor();
         this.Load += (_, _) => this.OnLoaded();
-
-        // 上次异常退出可能留下裁剪区，进程结束/启动时都清一次
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => this.ReleaseCursorClip();
-        this.ReleaseCursorClip();
     }
 
     protected override CreateParams CreateParams
@@ -104,65 +105,17 @@ public sealed class MainForm : Form
         menu.Items.Add("重新加载页面", null, (_, _) => this.Navigate());
         menu.Items.Add("切换置顶", null, (_, _) => this.TopMost = !this.TopMost);
 
-        this.clipMenuItem = new ToolStripMenuItem("锁定鼠标在主屏") { CheckOnClick = true };
-        this.clipMenuItem.CheckedChanged += (_, _) =>
+        this.guardMenuItem = new ToolStripMenuItem("阻止光标进入副屏") { CheckOnClick = true };
+        this.guardMenuItem.CheckedChanged += (_, _) =>
         {
-            this.clipCursor = this.clipMenuItem.Checked;
-            if (this.clipCursor)
-            {
-                this.ApplyCursorClip();
-            }
-            else
-            {
-                this.ReleaseCursorClip();
-            }
-
-            Log($"clipCursor toggled -> {this.clipCursor}");
+            this.guardCursor = this.guardMenuItem.Checked;
+            Log($"guardCursor -> {this.guardCursor}");
         };
-        menu.Items.Add(this.clipMenuItem);
+        menu.Items.Add(this.guardMenuItem);
 
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("退出", null, (_, _) => this.Close());
         return menu;
-    }
-
-    private void OnLoaded()
-    {
-        this.PlaceOnScreen();
-        this.InitializeWebViewAsync();
-        this.housekeeping.Start();
-        this.cursorTracker.Start();
-    }
-
-    /// <summary>
-    /// 只缓存「主屏上」的光标位置。触摸时系统会先把光标移到触点（副屏），
-    /// 之后才投递 pointerdown，所以不能等到 touch_start 再读位置。
-    /// </summary>
-    private void TrackCursor()
-    {
-        if (!this.anchorCursor)
-        {
-            return;
-        }
-
-        if (!GetCursorPos(out var p))
-        {
-            return;
-        }
-
-        var point = new Point(p.X, p.Y);
-        var primary = Screen.PrimaryScreen;
-        if (primary is not null && primary.Bounds.Contains(point))
-        {
-            this.lastPrimaryCursor = point;
-        }
-    }
-
-    protected override void OnShown(EventArgs e)
-    {
-        base.OnShown(e);
-        // 某些情况下 Load 里设置 Bounds 会被后续的窗口初始化覆盖，这里再兜一次
-        this.PlaceOnScreen();
     }
 
     private static void Log(string message)
@@ -179,33 +132,46 @@ public sealed class MainForm : Form
         }
     }
 
+    private void OnLoaded()
+    {
+        this.PlaceOnScreen();
+        this.InitializeWebViewAsync();
+        this.housekeeping.Start();
+        this.cursorTracker.Start();
+        this.StartGuardThread();
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        // Bounds 必须在 Show 之后设一次，否则尺寸会被窗体默认值覆盖
+        this.PlaceOnScreen();
+    }
+
     private void PlaceOnScreen()
     {
         var screens = Screen.AllScreens;
-        Screen target = screens[0];
+        Screen target = screens.FirstOrDefault(s => !s.Primary) ?? screens[0];
 
         var screenArg = this.args.FirstOrDefault(a => a.StartsWith("--screen=", StringComparison.OrdinalIgnoreCase));
-        if (screenArg is not null && int.TryParse(screenArg.Substring("--screen=".Length), out var index))
+        if (screenArg is not null && int.TryParse(screenArg.Substring("--screen=".Length), out var index)
+            && index >= 1 && index <= screens.Length)
         {
-            if (index >= 1 && index <= screens.Length)
-            {
-                target = screens[index - 1];
-            }
-        }
-        else
-        {
-            target = screens.FirstOrDefault(s => !s.Primary) ?? screens[0];
+            target = screens[index - 1];
         }
 
         Log("screens: " + string.Join(" | ", screens.Select(s => $"{s.DeviceName} primary={s.Primary} {s.Bounds}")));
         Log($"chosen: {target.DeviceName} {target.Bounds}, windowed={this.args.Contains("--windowed", StringComparer.OrdinalIgnoreCase)}");
 
-        if (this.args.Contains("--windowed", StringComparer.OrdinalIgnoreCase))
+        var windowed = this.args.Contains("--windowed", StringComparer.OrdinalIgnoreCase);
+
+        if (windowed)
         {
             this.WindowState = FormWindowState.Normal;
             this.Bounds = new Rectangle(80, 80, 1280, 640);
             this.TopMost = false;
             this.anchorCursor = false;
+            this.guardCursor = false;
             Log($"applied (windowed): {this.Bounds}");
             return;
         }
@@ -213,16 +179,108 @@ public sealed class MainForm : Form
         this.WindowState = FormWindowState.Normal;
         this.FormBorderStyle = FormBorderStyle.None;
         this.Bounds = target.Bounds;
-        // 只有铺在非主屏上才做光标处理，否则会和用户正常用鼠标打架
+
+        this.cockpitBounds = target.Bounds;
         this.anchorCursor = !target.Primary;
-        this.clipCursor = !target.Primary && !this.args.Contains("--no-clip", StringComparer.OrdinalIgnoreCase);
-        if (this.clipMenuItem is not null)
+        this.guardCursor = !target.Primary && !this.args.Contains("--no-guard", StringComparer.OrdinalIgnoreCase);
+
+        if (this.guardMenuItem is not null)
         {
-            this.clipMenuItem.Checked = this.clipCursor;
+            this.guardMenuItem.Checked = this.guardCursor;
         }
 
-        Log($"applied (fullscreen): {this.Bounds} anchorCursor={this.anchorCursor} clipCursor={this.clipCursor}");
+        Log($"applied (fullscreen): {this.Bounds} anchor={this.anchorCursor} guard={this.guardCursor}");
     }
+
+    // ---------------- 光标守门 ----------------
+
+    private void StartGuardThread()
+    {
+        this.guardThread = new Thread(this.GuardLoop)
+        {
+            IsBackground = true,
+            Priority = ThreadPriority.AboveNormal,
+            Name = "cursor-guard",
+        };
+        this.guardThread.Start();
+    }
+
+    /// <summary>
+    /// 每 8ms 检查一次：光标一旦进入 cockpit 那块屏，就把它顶到最近的边界外。
+    /// 只针对这一块矩形，其他显示器完全不受影响。
+    /// </summary>
+    private void GuardLoop()
+    {
+        while (!this.stopping)
+        {
+            try
+            {
+                if (this.guardCursor && !this.guardSuppress && GetCursorPos(out var p))
+                {
+                    var point = new Point(p.X, p.Y);
+                    if (this.cockpitBounds.Contains(point))
+                    {
+                        var clamped = ClampOutside(this.cockpitBounds, point);
+                        SetCursorPos(clamped.X, clamped.Y);
+                    }
+                }
+            }
+            catch
+            {
+                // 守门线程不能因为异常退出
+            }
+
+            Thread.Sleep(8);
+        }
+    }
+
+    /// <summary>取矩形四边里最近的合法位置。</summary>
+    private static Point ClampOutside(Rectangle r, Point p)
+    {
+        var toLeft = p.X - r.Left;
+        var toRight = r.Right - p.X;
+        var toTop = p.Y - r.Top;
+        var toBottom = r.Bottom - p.Y;
+
+        var min = Math.Min(Math.Min(toLeft, toRight), Math.Min(toTop, toBottom));
+
+        if (min == toTop)
+        {
+            return new Point(p.X, r.Top - 1);
+        }
+
+        if (min == toBottom)
+        {
+            return new Point(p.X, r.Bottom);
+        }
+
+        return min == toLeft ? new Point(r.Left - 1, p.Y) : new Point(r.Right, p.Y);
+    }
+
+    /// <summary>
+    /// 只缓存「不在 cockpit 屏上」的光标位置。触摸时系统会先把光标移到触点，
+    /// 之后才投递 pointerdown，所以不能等到 touch_start 再读位置。
+    /// </summary>
+    private void TrackCursor()
+    {
+        if (!this.anchorCursor || this.guardSuppress)
+        {
+            return;
+        }
+
+        if (!GetCursorPos(out var p))
+        {
+            return;
+        }
+
+        var point = new Point(p.X, p.Y);
+        if (!this.cockpitBounds.Contains(point))
+        {
+            this.lastSafeCursor = point;
+        }
+    }
+
+    // ---------------- 页面初始化 ----------------
 
     private async void InitializeWebViewAsync()
     {
@@ -255,7 +313,6 @@ public sealed class MainForm : Form
                 }
             };
 
-            // 触摸会把系统光标拽到副屏，页面报告 touch_start/touch_end 时把光标弹回原位
             this.web.CoreWebView2.WebMessageReceived += this.OnWebMessage;
 
             this.Navigate();
@@ -273,7 +330,7 @@ public sealed class MainForm : Form
 
     /// <summary>
     /// 页面通过 window.chrome.webview.postMessage 通知触摸开始/结束。
-    /// 系统的触摸输入会把光标移到触点，这里在抬手后把它弹回原处。
+    /// 触摸期间暂停守门（否则光标会被顶到边界），抬手后回到触摸前的位置。
     /// </summary>
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
@@ -290,20 +347,18 @@ public sealed class MainForm : Form
         switch (text)
         {
             case "touch_start":
+                this.guardSuppress = true;
                 Log("touch_start");
                 break;
 
             case "touch_end":
-                if (this.anchorCursor && this.lastPrimaryCursor is { } saved)
+                if (this.anchorCursor && this.lastSafeCursor is { } saved)
                 {
-                    var ok = SetCursorPos(saved.X, saved.Y);
-                    Log($"touch_end -> SetCursorPos({saved.X},{saved.Y}) ok={ok}");
-                }
-                else
-                {
-                    Log($"touch_end -> nothing to restore (anchor={this.anchorCursor}, cached={this.lastPrimaryCursor})");
+                    SetCursorPos(saved.X, saved.Y);
+                    Log($"touch_end -> SetCursorPos({saved.X},{saved.Y})");
                 }
 
+                this.guardSuppress = false;
                 break;
         }
     }
@@ -371,12 +426,6 @@ public sealed class MainForm : Form
     {
         this.HardenChildren();
 
-        // 其他程序（含游戏切鼠标模式时）可能改掉裁剪区，这里周期性重申
-        if (this.clipCursor)
-        {
-            this.ApplyCursorClip();
-        }
-
         // 桥接层还没起来时，页面会 404；每 2 秒重试一次
         if (!this.lastNavigationOk &&
             DateTime.UtcNow - this.lastNavigationAt > TimeSpan.FromSeconds(2))
@@ -385,47 +434,11 @@ public sealed class MainForm : Form
         }
     }
 
-    private void ApplyCursorClip()
-    {
-        var primary = Screen.PrimaryScreen;
-        if (primary is null)
-        {
-            return;
-        }
-
-        var bounds = primary.Bounds;
-        var rect = new RECT
-        {
-            Left = bounds.Left,
-            Top = bounds.Top,
-            Right = bounds.Right,
-            Bottom = bounds.Bottom,
-        };
-
-        if (!ClipCursor(ref rect) && !this.clipWarned)
-        {
-            this.clipWarned = true;
-            Log("ClipCursor failed");
-        }
-    }
-
-    private void ReleaseCursorClip()
-    {
-        try
-        {
-            ClipCursorReset(IntPtr.Zero);
-        }
-        catch
-        {
-            // ignore
-        }
-    }
-
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
-            this.ReleaseCursorClip();
+            this.stopping = true;
             this.housekeeping.Dispose();
             this.cursorTracker.Dispose();
             this.tray.Visible = false;
@@ -444,21 +457,6 @@ public sealed class MainForm : Form
         public int X;
         public int Y;
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RECT
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool ClipCursor(ref RECT rect);
-
-    [DllImport("user32.dll", EntryPoint = "ClipCursor")]
-    private static extern bool ClipCursorReset(IntPtr rect);
 
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT point);
