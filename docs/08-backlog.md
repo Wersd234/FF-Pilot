@@ -28,7 +28,7 @@
 
 | 项 | 状态 | 说明 |
 | :--- | :--- | :--- |
-| CD 倒计时 | 🟡 代码已就绪 | `ActionManager.Cooldowns` 的**字段级**读取已验证不崩（探针返回过 1 条活跃记录），但**还没在真实技能冷却中看到格子显示**。需要一次「按 Sprint → 看格子」的验证 |
+| CD 倒计时 | ✅ **已完成** | `ActionManager.Cooldowns` 的字段级读取，按 `ActionId` 匹配 `RecastDetail`，实测 Sprint 显示 `47.3/60.0` |
 | 充能层数 | 🔴 不可用 | 官方入口 `GetApparentIconRecastCharges()` 会**崩客户端**（见 [07 §2.6](07-m0-findings.md)），需找纯字段替代（如按 `Cooldowns` 里同一 action 的多条记录推断） |
 | Proc 高亮 | 🔴 不可用 | 同理，`IsActionHighlighted()` 已移除，暂无安全替代 |
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using CockpitBridge.Dto;
 using Dalamud.Plugin.Services;
@@ -150,7 +151,13 @@ public sealed class GameActionExecutor
                 return Ack(command, true, $"cd:{hit.Total:F2}/{hit.Remaining:F2}/{map.Count}");
             }
 
-            return Ack(command, true, $"cd:none/{map.Count}");
+            // 没有指定 actionId 时，把当前活跃的冷却列出来（最多 6 条）
+            var parts = map
+                .OrderByDescending(kv => kv.Value.Remaining)
+                .Take(6)
+                .Select(kv => $"{kv.Key}@{kv.Value.Remaining:F1}s/{kv.Value.Total:F1}s");
+
+            return Ack(command, true, $"cd:none/{map.Count}|" + string.Join(";", parts));
         }
         catch (Exception ex)
         {

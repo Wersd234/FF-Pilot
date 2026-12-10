@@ -63,8 +63,8 @@
 | 2.1 `GridCollector`（`unsafe`） | 解析 48 条 `(row,col) → (hotbarId, slotIndex)` 绑定，产出槽位快照 |
 | 2.2 绑定持久化 | `Configuration.GridBindings` + `RowTargeting`，重启不丢 |
 | 2.3 图标 ID 解析 | 直接用 `HotbarSlot.IconId`（Action/Macro/Item/GearSet 全覆盖） |
-| 2.4 冷却与充能 | ⚠ **已回退**：`HotbarSlot` 成员函数会崩客户端（见 [07 §2.6](07-m0-findings.md)），改为后续用 `ActionManager.GetRecastGroupDetail` |
-| 2.5 Proc | ⚠ 同上，`IsActionHighlighted` 已移除 |
+| 2.4 冷却与充能 | ✅ **冷却已完成**：`ActionManager.Cooldowns`（managed Span）按 `ActionId` 匹配，实测 `cd=47.3/60.0` 正确落到格子；⚠ 充能层数仍缺（见 [07 §2.6](07-m0-findings.md)） |
+| 2.5 Proc | ⚠ 已回退，`IsActionHighlighted` 会崩客户端，暂无安全替代 |
 | 2.6 `IconExporter` | `GET /api/icon/{id}.png` + 磁盘缓存 + ETag |
 | 2.7 `trigger_cell` / `set_binding` | 服务端解析绑定并执行；配置页可改绑定 |
 | 2.8 绑定编辑器 UI | `SETTINGS` 页点格子 → 10×12 选择器 |
