@@ -28,6 +28,9 @@ public sealed class SnapshotDto
 
     /// <summary>职业量谱（目前支持四个奶妈），其他职业为 null。</summary>
     public GaugeDto? Gauge { get; set; }
+
+    /// <summary>现场诊断：队伍人数 / buddy 人数 / 当前目标类型。</summary>
+    public string Diag { get; set; } = string.Empty;
 }
 
 /// <summary>职业量谱的通用表示：由若干"段数/进度条/文本"组成，前端不认职业。</summary>

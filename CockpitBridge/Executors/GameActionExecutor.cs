@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using CockpitBridge.Dto;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -171,6 +172,9 @@ public sealed class GameActionExecutor
             case "probe_actions":
                 return this.ProbeActions(command);
 
+            case "probe_cell":
+                return this.ProbeCell(command);
+
             default:
                 return Ack(command, false, "bad_params");
         }
@@ -214,6 +218,67 @@ public sealed class GameActionExecutor
         {
             return Ack(command, false, $"probe_failed:{ex.GetType().Name}");
         }
+    }
+
+    /// <summary>
+    /// 探针：把一个热键栏槽位的原始字段、Action 表数值、以及所有相关冷却组条目打出来。
+    /// 用来核对充能层数算得对不对。
+    /// </summary>
+    private unsafe AckDto ProbeCell(CommandDto command)
+    {
+        var module = RaptureHotbarModule.Instance();
+        if (module == null)
+        {
+            return Ack(command, false, "not_in_game");
+        }
+
+        var slot = module->GetSlotById((uint)command.HotbarId, (uint)command.SlotIndex);
+        if (slot == null)
+        {
+            return Ack(command, false, "not_found");
+        }
+
+        var rawId = slot->CommandId;
+        var adjId = slot->ApparentActionId != 0 ? slot->ApparentActionId : rawId;
+
+        var sb = new StringBuilder();
+        sb.Append($"type={slot->CommandType} raw={rawId} adj={adjId} empty={slot->IsEmpty}");
+
+        this.actionSheet ??= this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>();
+        foreach (var id in new[] { rawId, adjId })
+        {
+            var action = this.actionSheet is null ? default : this.actionSheet.GetRow(id);
+            if (action.RowId == 0)
+            {
+                continue;
+            }
+
+            sb.Append(
+                $" | {id}: maxCh={action.MaxCharges} rec100={action.Recast100ms}" +
+                $" cg={action.CooldownGroup} acg={action.AdditionalCooldownGroup}" +
+                $" area={action.TargetArea} cost={action.PrimaryCostType}/{action.PrimaryCostValue}");
+        }
+
+        var manager = ActionManager.Instance();
+        if (manager != null)
+        {
+            var span = manager->Cooldowns;
+            for (var i = 0; i < span.Length; i++)
+            {
+                ref var detail = ref span[i];
+                if (!detail.IsActive)
+                {
+                    continue;
+                }
+
+                if (detail.ActionId == rawId || detail.ActionId == adjId)
+                {
+                    sb.Append($" | g{i}: act={detail.ActionId} total={detail.Total:F1} elapsed={detail.Elapsed:F1}");
+                }
+            }
+        }
+
+        return Ack(command, true, sb.ToString());
     }
 
     private AckDto ProbeAction(CommandDto command)

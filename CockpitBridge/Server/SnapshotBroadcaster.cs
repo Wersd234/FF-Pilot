@@ -26,6 +26,9 @@ public sealed class SnapshotBroadcaster
     private readonly GridCollector gridCollector;
     private readonly TargetCollector targetCollector;
     private readonly JobGaugeCollector gaugeCollector;
+
+    /// <summary>由 Plugin 每帧写入，供前端/探针核对队伍来源。</summary>
+    public string diag = string.Empty;
     private readonly LocalBridgeServer server;
     private readonly Configuration config;
     private readonly IPluginLog log;
@@ -111,6 +114,7 @@ public sealed class SnapshotBroadcaster
                 Target = this.targetCollector.CollectTarget(),
                 Focus = this.targetCollector.CollectFocus(),
                 Gauge = this.gaugeCollector.Collect(),
+                Diag = this.diag,
             };
 
             var payload = JsonSerializer.Serialize(snapshot, JsonOptions);

@@ -13,6 +13,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Configuration configuration;
     private readonly LocalBridgeServer server;
     private readonly SnapshotBroadcaster broadcaster;
+    private readonly IPartyList partyList;
+    private readonly IBuddyList buddyList;
     private readonly IFramework framework;
     private readonly IPluginLog log;
 
@@ -71,6 +73,8 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         this.broadcaster = new SnapshotBroadcaster(self, party, grid, target, jobGauge, this.server, this.configuration, log);
+        this.partyList = partyList;
+        this.buddyList = buddyList;
         this.server.Handler = executor.HandleAsync;
         this.server.HelloProvider = this.broadcaster.BuildHello;
         this.server.IconProvider = iconId => iconExporter.GetPngAsync(iconId);
@@ -85,7 +89,11 @@ public sealed class Plugin : IDalamudPlugin
 
     public string Name => "MS-HUD Cockpit Bridge";
 
-    private void OnFrameworkUpdate(IFramework framework) => this.broadcaster.OnFrameworkUpdate();
+    private void OnFrameworkUpdate(IFramework framework)
+    {
+        this.broadcaster.diag = $"party={this.partyList.Length} buddy={this.buddyList.Length}";
+        this.broadcaster.OnFrameworkUpdate();
+    }
 
     public void Dispose()
     {
