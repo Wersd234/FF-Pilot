@@ -256,7 +256,7 @@
 
   /* 极限技三段槽 */
   .lbrow {
-    display:flex; align-items:center; gap:8px; height:30px; margin-top:6px;
+    display:flex; align-items:center; gap:8px; height:30px; margin-top:6px; flex:none;
     border:1px solid #223a42; background:#080f13; padding:0 8px; cursor:pointer;
   }
   .lbrow:active { transform:scale(.995); }
@@ -274,9 +274,9 @@
   }
 
   /* DOT / HOT 能量槽：整块背景填充 + 3.5s 续毒刻度 + 四段变色 */
-  .dotpanel { flex:1; min-height:0; display:flex; flex-direction:column; justify-content:flex-end; padding:6px 0; }
+  .dotpanel { flex:1 1 auto; min-height:0; overflow:hidden; display:flex; flex-direction:column; justify-content:flex-end; padding:6px 0; }
   .dot-alert {
-    position:relative; height:56px; display:flex; align-items:center; gap:10px;
+    position:relative; height:56px; flex:none; display:flex; align-items:center; gap:10px;
     padding:0 12px; overflow:hidden;
     border:1px solid rgba(56,189,248,.35); background:rgba(10,16,22,.9);
   }
@@ -356,14 +356,13 @@
   .reactor {
     flex:0 0 38%; border:1px solid var(--line); background:#0a1216; padding:6px 8px;
     display:flex; flex-direction:column; gap:4px; overflow:hidden;
-  }
-  .reactor-head { display:flex; align-items:baseline; gap:8px; font-size:10px; letter-spacing:.16em; color:#6d868c; }
+  }  .reactor-head { display:flex; align-items:baseline; gap:8px; font-size:10px; letter-spacing:.16em; color:#6d868c; }
   .reactor-head b { color:var(--cy); font-weight:400; }
   .drawinfo { margin-left:auto; font-size:10px; letter-spacing:.04em; color:#6d868c; white-space:nowrap; }
   .drawinfo.astral { color:#ffb648; }
   .drawinfo.umbral { color:#4aa8ff; }
   .drawinfo.ready { color:var(--gr); font-weight:700; }
-  .reactor-body { display:flex; flex-direction:column; gap:7px; overflow:hidden; }
+  .reactor-body { display:flex; flex-direction:column; gap:7px; overflow:hidden; flex:0 1 auto; min-height:0; }
   .reactor-empty { color:#2c4046; font-size:11px; padding:6px 0; }
   .rpart { display:flex; align-items:center; gap:6px; font-size:12px; }
   .rlabel { width:62px; color:#8fb3b9; flex:none; }
@@ -378,7 +377,7 @@
   .rtext.on { color:var(--gr); }
 
   /* 占星卡槽：4 个固定位置，打出去只熄灭不位移 */
-  .rcards { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; }
+  .rcards { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; flex:none; }
   .rcard { border:1px solid #24363d; padding:2px 1px; text-align:center; line-height:1.25; overflow:hidden; }
   .rcard .rslot { color:#6d868c; font-size:8px; letter-spacing:.04em; }
   .rcard .ricon { width:20px; height:20px; object-fit:contain; display:block; margin:0 auto 1px; }
