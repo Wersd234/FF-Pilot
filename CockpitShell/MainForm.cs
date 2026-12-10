@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using WebView2Control = Microsoft.Web.WebView2.WinForms.WebView2;
@@ -39,6 +40,7 @@ public sealed class MainForm : Form
     private WebView2Control? web;
     private bool lastNavigationOk;
     private DateTime lastNavigationAt = DateTime.MinValue;
+    private bool navigationRetrying;
 
     /// <summary>最近一次「光标不在 cockpit 屏上」的位置。</summary>
     private Point? lastSafeCursor;
@@ -472,6 +474,33 @@ public sealed class MainForm : Form
                     this.HardenChildren();
                     this.PostGuardState();   // 页面就绪后同步当前开关状态
                 }
+                else if (!this.navigationRetrying)
+                {
+                    // 游戏重启后插件可能换端口，这里自动重新探测一次，避免直接黑屏
+                    this.navigationRetrying = true;
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await Task.Delay(1200);
+                            var resolved = this.ResolvePort();
+                            if (resolved > 0)
+                            {
+                                this.port = resolved;
+                            }
+
+                            this.BeginInvoke(new Action(this.Navigate));
+                        }
+                        catch
+                        {
+                            // 忽略：用户仍可用托盘菜单手动重载
+                        }
+                        finally
+                        {
+                            this.navigationRetrying = false;
+                        }
+                    });
+                }
             };
 
             this.web.CoreWebView2.WebMessageReceived += this.OnWebMessage;
@@ -564,6 +593,17 @@ public sealed class MainForm : Form
         if (this.web?.CoreWebView2 is null)
         {
             return;
+        }
+
+        // 端口可能因为游戏重启 / 上一个会话的 socket 残留而漂移，
+        // 每次导航前先确认当前端口还活着，不活就重新探测。
+        if (!ProbePort(this.port))
+        {
+            var resolved = this.ResolvePort();
+            if (resolved > 0)
+            {
+                this.port = resolved;
+            }
         }
 
         this.lastNavigationAt = DateTime.UtcNow;

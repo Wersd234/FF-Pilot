@@ -73,6 +73,15 @@ public sealed class LocalBridgeServer : IDisposable
             try
             {
                 var candidate = new TcpListener(IPAddress.Loopback, port);
+
+                // 允许绑定处于 TIME_WAIT 的端口：游戏重启后会话残留的 socket
+                // 不应该把桥挤到下一个端口，否则外壳还指着旧端口，直接黑屏。
+                candidate.Server.ExclusiveAddressUse = false;
+                candidate.Server.SetSocketOption(
+                    SocketOptionLevel.Socket,
+                    SocketOptionName.ReuseAddress,
+                    true);
+
                 candidate.Start();
                 bound = candidate;
                 break;
