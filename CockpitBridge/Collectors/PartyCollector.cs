@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using CockpitBridge.Dto;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.ClientState.Party;
 using Dalamud.Game.ClientState.Statuses;
@@ -45,10 +46,19 @@ public sealed class PartyCollector
 
         int count = this.partyList.Length;
 
-        // 剧情辅助器 / 亲信战友：NPC 队友不在 IPartyList，而在 IBuddyList
-        if (count <= 1 && this.buddyList.Length > 0 && this.TryCollectBuddies(player, output))
+        // 剧情辅助器 / 亲信战友：NPC 队友不在 IPartyList。
+        // 先试 IBuddyList，再退化为按 BattleNpcKind 扫全场。
+        if (count <= 1)
         {
-            return;
+            if (this.TryCollectBuddies(player, output))
+            {
+                return;
+            }
+
+            if (this.TryCollectNpcParty(player, output))
+            {
+                return;
+            }
         }
         if (count <= 0)
         {
@@ -149,35 +159,7 @@ public sealed class PartyCollector
             return false;
         }
 
-        var self = new PartyMemberDto
-        {
-            Index = 0,
-            EntityId = player.EntityId,
-            Name = player.Name,
-            JobAbbr = player.JobAbbr,
-            Role = player.Role,
-            Level = player.Level,
-            Hp = player.CurrentHp,
-            MaxHp = player.MaxHp,
-            Mp = player.CurrentMp,
-            MaxMp = player.MaxMp,
-            IsDead = player.IsDead,
-            InParty = false,
-        };
-
-        var local = this.objectTable.LocalPlayer;
-        if (local is not null)
-        {
-            try
-            {
-                this.CollectStatuses(local.StatusList, self);
-            }
-            catch (Exception ex)
-            {
-                this.log.Debug($"[MS-HUD] 自身状态读取失败: {ex.Message}");
-            }
-        }
-
+        var self = this.BuildSelfRow(player);
         output.Add(self);
 
         var index = 1;
@@ -235,6 +217,114 @@ public sealed class PartyCollector
             index++;
         }
 
+        return true;
+    }
+
+    /// <summary>第 0 行：本地玩家（含状态）。</summary>
+    private PartyMemberDto BuildSelfRow(PlayerDto player)
+    {
+        var self = new PartyMemberDto
+        {
+            Index = 0,
+            EntityId = player.EntityId,
+            Name = player.Name,
+            JobAbbr = player.JobAbbr,
+            Role = player.Role,
+            Level = player.Level,
+            Hp = player.CurrentHp,
+            MaxHp = player.MaxHp,
+            Mp = player.CurrentMp,
+            MaxMp = player.MaxMp,
+            IsDead = player.IsDead,
+            InParty = false,
+        };
+
+        var local = this.objectTable.LocalPlayer;
+        if (local is not null)
+        {
+            try
+            {
+                this.CollectStatuses(local.StatusList, self);
+            }
+            catch (Exception ex)
+            {
+                this.log.Debug($"[MS-HUD] 自身状态读取失败: {ex.Message}");
+            }
+        }
+
+        return self;
+    }
+
+    /// <summary>
+    /// 兜底：直接扫对象表，把 BattleNpcKind == NpcPartyMember 的对象当作 NPC 队友。
+    /// IBuddyList 在部分副本里是空的，这条路径不依赖它。
+    /// </summary>
+    private bool TryCollectNpcParty(PlayerDto player, List<PartyMemberDto> output)
+    {
+        var npcs = new List<IBattleChara>();
+        for (var i = 0; i < this.objectTable.Length; i++)
+        {
+            try
+            {
+                if (this.objectTable[i] is IBattleNpc npc
+                    && npc.BattleNpcKind == BattleNpcSubKind.NpcPartyMember
+                    && npc.EntityId != player.EntityId)
+                {
+                    npcs.Add(npc);
+                }
+            }
+            catch
+            {
+                // 单个对象读取失败直接跳过
+            }
+        }
+
+        if (npcs.Count == 0)
+        {
+            return false;
+        }
+
+        output.Add(this.BuildSelfRow(player));
+
+        var index = 1;
+        foreach (var npc in npcs)
+        {
+            if (index >= MaxRows)
+            {
+                break;
+            }
+
+            var dto = new PartyMemberDto
+            {
+                Index = index,
+                EntityId = npc.EntityId,
+                Name = npc.Name.TextValue,
+                JobAbbr = "NPC",
+                Role = "DPS",
+                Level = player.Level,
+                Hp = npc.CurrentHp,
+                MaxHp = npc.MaxHp,
+                Mp = 0,
+                MaxMp = 0,
+                IsDead = npc.CurrentHp == 0,
+                InParty = true,
+                ShieldPct = ReadShield(npc),
+            };
+
+            try
+            {
+                this.CollectStatuses(npc.StatusList, dto);
+            }
+            catch (Exception ex)
+            {
+                this.log.Debug($"[MS-HUD] NPC 状态读取失败: {ex.Message}");
+            }
+
+            output.Add(dto);
+            index++;
+        }
+
+        this.log.Information($"[MS-HUD] 剧情辅助器队友 {npcs.Count} 名（对象表扫描）");
         return true;
     }
 

@@ -249,37 +249,70 @@ public sealed unsafe class GridCollector
                 actionRow = sheet.GetRow(rawId);
             }
 
-            var maxCharges = actionRow.RowId != 0 ? Math.Max(1, (int)actionRow.MaxCharges) : 1;
             var sheetPerCharge = actionRow.RowId != 0 ? actionRow.Recast100ms / 10.0 : 0.0;
             var mainGroup = actionRow.RowId != 0 ? actionRow.CooldownGroup - 1 : -1;
+
+            // 充能层数必须问游戏：Action 表的 MaxCharges 只是基础值，
+            // 第 2 层往往来自特性（如神祝祷）。
+            var manager = ActionManager.Instance();
+            var maxCharges = actionRow.RowId != 0 ? Math.Max(1, (int)actionRow.MaxCharges) : 1;
+            if (manager != null && adjustedId != 0)
+            {
+                try
+                {
+                    var apiMax = ActionManager.GetMaxCharges(adjustedId, (uint)Math.Max(1, player.Level));
+                    if (apiMax > 0)
+                    {
+                        maxCharges = apiMax;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    this.log.Debug($"[MS-HUD] GetMaxCharges 失败 ({adjustedId}): {ex.Message}");
+                }
+            }
 
             cell.MaxCharges = maxCharges;
             cell.Charges = maxCharges;
             cell.ChargeTotal = sheetPerCharge;
 
-            // 充能技能：RecastDetail 记录的是整个池子的进度，据此反推层数与下一层剩余
-            if (maxCharges > 1 && mainGroup >= 0 && groupCooldowns is not null
-                && groupCooldowns.TryGetValue(mainGroup, out var chargeDetail))
+            if (maxCharges > 1 && manager != null)
             {
-                var poolRemaining = Math.Max(0, chargeDetail.Remaining);
-                var poolSemantics = sheetPerCharge > 0 && chargeDetail.Total > sheetPerCharge * 1.5;
-                var perCharge = poolSemantics ? chargeDetail.Total / maxCharges : sheetPerCharge;
+                var perCharge = sheetPerCharge;
+                try
+                {
+                    var ms = ActionManager.GetAdjustedRecastTime(ActionType.Action, adjustedId, true);
+                    if (ms > 0)
+                    {
+                        perCharge = ms / 1000.0;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    this.log.Debug($"[MS-HUD] GetAdjustedRecastTime 失败 ({adjustedId}): {ex.Message}");
+                }
+
+                try
+                {
+                    var current = manager->GetCurrentCharges(adjustedId);
+                    cell.Charges = Math.Clamp((int)current, 0, maxCharges);
+                }
+                catch (Exception ex)
+                {
+                    this.log.Debug($"[MS-HUD] GetCurrentCharges 失败 ({adjustedId}): {ex.Message}");
+                }
 
                 if (perCharge > 0.05)
                 {
-                    var missing = poolSemantics
-                        ? (int)Math.Ceiling(poolRemaining / perCharge - 0.001)
-                        : (poolRemaining > 0.05 ? 1 : 0);
-                    missing = Math.Clamp(missing, 0, maxCharges);
-
-                    cell.Charges = maxCharges - missing;
-                    if (missing > 0)
-                    {
-                        var mod = poolRemaining % perCharge;
-                        cell.ChargeRemaining = mod > 0.05 ? mod : perCharge;
-                    }
-
                     cell.ChargeTotal = perCharge;
+
+                    if (groupCooldowns is not null && mainGroup >= 0
+                        && groupCooldowns.TryGetValue(mainGroup, out var chargeDetail))
+                    {
+                        var poolRemaining = Math.Max(0, chargeDetail.Remaining);
+                        var mod = poolRemaining % perCharge;
+                        cell.ChargeRemaining = mod > 0.05 ? mod : (poolRemaining > 0.05 ? perCharge : 0);
+                    }
                 }
             }
 
