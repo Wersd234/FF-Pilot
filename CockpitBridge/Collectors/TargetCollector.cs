@@ -1,0 +1,173 @@
+using System;
+using CockpitBridge.Dto;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Plugin.Services;
+
+namespace CockpitBridge.Collectors;
+
+/// <summary>
+/// 目标/焦点的战斗信息：血量、咏唱、以及"自己挂上去的"状态。
+/// 全部走 Dalamud 的公开属性（内部是结构体字段读取），只读，framework 线程调用。
+/// </summary>
+public sealed class TargetCollector
+{
+    private const int MaxOwnStatuses = 8;
+
+    private readonly ITargetManager targetManager;
+    private readonly IPlayerState playerState;
+    private readonly IDataManager dataManager;
+    private readonly IPluginLog log;
+
+    private Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Action>? actionSheet;
+    private Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Status>? statusSheet;
+
+    public TargetCollector(
+        ITargetManager targetManager,
+        IPlayerState playerState,
+        IDataManager dataManager,
+        IPluginLog log)
+    {
+        this.targetManager = targetManager;
+        this.playerState = playerState;
+        this.dataManager = dataManager;
+        this.log = log;
+    }
+
+    public TargetInfoDto? CollectTarget() => this.Collect(this.targetManager.Target);
+
+    public TargetInfoDto? CollectFocus() => this.Collect(this.targetManager.FocusTarget);
+
+    private TargetInfoDto? Collect(IGameObject? gameObject)
+    {
+        if (gameObject is null || gameObject.Address == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        var dto = new TargetInfoDto
+        {
+            EntityId = gameObject.EntityId,
+            Name = gameObject.Name.TextValue,
+        };
+
+        try
+        {
+            if (gameObject is ICharacter character)
+            {
+                dto.Hp = character.CurrentHp;
+                dto.MaxHp = character.MaxHp;
+            }
+
+            if (gameObject is IBattleChara battle)
+            {
+                dto.IsCasting = battle.IsCasting;
+                dto.CastId = battle.CastActionId;
+                dto.CastElapsed = battle.CurrentCastTime;
+                dto.CastTotal = battle.TotalCastTime;
+                if (dto.IsCasting && dto.CastId != 0)
+                {
+                    dto.CastName = this.LookupActionName(dto.CastId);
+                }
+
+                this.CollectOwnStatuses(battle, dto);
+            }
+        }
+        catch (Exception ex)
+        {
+            this.log.Debug($"[MS-HUD] 目标信息读取失败: {ex.Message}");
+        }
+
+        return dto;
+    }
+
+    /// <summary>只保留 SourceId 是自己的状态，等于"我上的 DOT / 团辅"。</summary>
+    private void CollectOwnStatuses(IBattleChara battle, TargetInfoDto dto)
+    {
+        try
+        {
+            var localId = this.playerState.EntityId;
+            var statuses = battle.StatusList;
+            var sheet = this.GetStatusSheet();
+
+            for (var i = 0; i < statuses.Length && dto.OwnStatuses.Count < MaxOwnStatuses; i++)
+            {
+                var status = statuses[i];
+                if (status is null || status.StatusId == 0 || status.SourceId != localId)
+                {
+                    continue;
+                }
+
+                uint iconId = 0;
+                var name = string.Empty;
+                try
+                {
+                    var row = sheet?.GetRow(status.StatusId);
+                    if (row is { } r)
+                    {
+                        iconId = r.Icon;
+                        name = r.Name.ToString();
+                    }
+                }
+                catch
+                {
+                    // 查不到就只显示秒数
+                }
+
+                dto.OwnStatuses.Add(new StatusDto
+                {
+                    Id = status.StatusId,
+                    IconId = iconId,
+                    Name = name,
+                    Remaining = status.RemainingTime,
+                    Stacks = status.Param,
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            this.log.Debug($"[MS-HUD] 自身状态过滤失败: {ex.Message}");
+        }
+    }
+
+    private string LookupActionName(uint actionId)
+    {
+        try
+        {
+            this.actionSheet ??= this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>();
+            var row = this.actionSheet?.GetRow(actionId);
+            if (row is { } action)
+            {
+                var name = action.Name.ToString();
+                if (name.Length > 0)
+                {
+                    return name;
+                }
+            }
+        }
+        catch
+        {
+            // 名字查不到就留空，UI 会退化成"咏唱中"
+        }
+
+        return string.Empty;
+    }
+
+    private Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Status>? GetStatusSheet()
+    {
+        if (this.statusSheet is not null)
+        {
+            return this.statusSheet;
+        }
+
+        try
+        {
+            this.statusSheet = this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Status>();
+        }
+        catch (Exception ex)
+        {
+            this.log.Debug($"[MS-HUD] Status 表加载失败: {ex.Message}");
+        }
+
+        return this.statusSheet;
+    }
+}

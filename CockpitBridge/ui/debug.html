@@ -207,6 +207,37 @@
   .tele-hint { font-size:12px; line-height:1.9; color:#8fb3b9; }
   .tele-hint b { color:#cfe3e6; font-weight:400; }
 
+  /* ---------- target radar ---------- */
+  .radar { display:flex; flex-direction:column; gap:8px; padding:8px; overflow:hidden; }
+  .radar-block { border:1px solid var(--line); background:#0a1216; padding:8px 10px; }
+  .radar-block.focus { opacity:.92; }
+  .radar-row { display:flex; align-items:baseline; gap:8px; }
+  .radar-tag { font-size:10px; letter-spacing:.16em; color:#6d868c; }
+  .radar-name {
+    flex:1; font-size:17px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#e6f4f6;
+  }
+  .radar-pct { font-size:15px; font-variant-numeric:tabular-nums; color:var(--am); }
+  .radar-bar { position:relative; height:12px; background:#101a1e; margin-top:6px; }
+  .radar-bar > i { position:absolute; inset:0 auto 0 0; background:linear-gradient(90deg,#7a1d24,#ff3b47); }
+
+  .cast { margin-top:8px; }
+  .cast-row { display:flex; align-items:baseline; gap:8px; margin-bottom:3px; }
+  .cast-name { flex:1; font-size:14px; color:#ffd28a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cast-time { font-size:13px; font-variant-numeric:tabular-nums; color:#cfe3e6; }
+  .cast-bar { position:relative; height:10px; background:#1a1210; border:1px solid #3a2a18; }
+  .cast-bar > i { position:absolute; inset:0 auto 0 0; background:linear-gradient(90deg,#ff9d2e,#ffd28a); }
+  .cast.danger .cast-name { color:#ff6b6b; }
+  .cast.danger .cast-bar > i { background:linear-gradient(90deg,#ff3b47,#ff7b4d); }
+
+  .dots { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
+  .dot-chip {
+    display:flex; align-items:center; gap:3px; height:22px; padding-right:4px;
+    background:#13212a; border:1px solid #24363d; font-size:11px; color:#cfe3e6;
+    font-variant-numeric:tabular-nums;
+  }
+  .dot-chip img { width:20px; height:20px; object-fit:cover; display:block; }
+  .dot-chip.urgent { border-color:var(--rd); color:#ff8b8b; }
+
   /* ---------- picker ---------- */
   #picker { position:fixed; inset:0; background:rgba(0,0,0,.8); display:none; align-items:center; justify-content:center; z-index:30; }
   #picker.show { display:flex; }
@@ -254,13 +285,44 @@
     <div id="grid-wrap"><div id="grid"></div></div>
   </section>
 
-  <!-- 右舱：预留（内容待定） -->
+  <!-- 右舱：目标 / 焦点雷达 -->
   <section class="panel">
-    <div class="panel-head">Telemetry <span class="muted">预留</span></div>
-    <div class="panel-body" style="display:flex;align-items:center;justify-content:center">
-      <div style="text-align:center;color:#2c4046;font-size:12px;line-height:2">
-        <div style="letter-spacing:.3em">RESERVED</div>
-        <div>内容待定</div>
+    <div class="panel-head">Target Radar</div>
+    <div class="panel-body radar">
+      <div class="radar-block" id="r-target-block">
+        <div class="radar-row">
+          <span class="radar-tag">TARGET</span>
+          <span class="radar-name" id="r-tname">—</span>
+          <span class="radar-pct" id="r-tpct">—</span>
+        </div>
+        <div class="radar-bar"><i id="r-thp" style="width:0%"></i></div>
+
+        <div class="cast hidden" id="r-tcast">
+          <div class="cast-row">
+            <span class="cast-name" id="r-tcastname">—</span>
+            <span class="cast-time" id="r-tcasttime">—</span>
+          </div>
+          <div class="cast-bar"><i id="r-tcastfill" style="width:0%"></i></div>
+        </div>
+
+        <div class="dots" id="r-tdots"></div>
+      </div>
+
+      <div class="radar-block focus" id="r-focus-block">
+        <div class="radar-row">
+          <span class="radar-tag">FOCUS</span>
+          <span class="radar-name" id="r-fname">—</span>
+          <span class="radar-pct" id="r-fpct">—</span>
+        </div>
+        <div class="radar-bar"><i id="r-fhp" style="width:0%"></i></div>
+
+        <div class="cast hidden" id="r-fcast">
+          <div class="cast-row">
+            <span class="cast-name" id="r-fcastname">—</span>
+            <span class="cast-time" id="r-fcasttime">—</span>
+          </div>
+          <div class="cast-bar"><i id="r-fcastfill" style="width:0%"></i></div>
+        </div>
       </div>
     </div>
   </section>
@@ -305,7 +367,7 @@ function connect() {
   ws.onerror = () => log('WS error');
   ws.onmessage = (e) => {
     let msg; try { msg = JSON.parse(e.data); } catch { return; }
-    if (msg.type === 'state_snapshot') { renderHeader(msg); renderParty(msg); renderGrid(msg.grid); }
+    if (msg.type === 'state_snapshot') { renderHeader(msg); renderParty(msg); renderGrid(msg.grid); renderRadar(msg); }
     else if (msg.type === 'hello') {
       log(`hello: apiLevel=${msg.apiLevel} inGame=${msg.inGame} grid=${msg.grid.rows}x${msg.grid.cols} bound=${msg.grid.bound}`);
       setRowTargetingUI(msg.grid.rowTargeting);
@@ -606,6 +668,66 @@ if (hostBridge) {
   document.addEventListener('pointerdown', () => hostMsg('touch_start'), true);
   document.addEventListener('pointerup', () => hostMsg('touch_end'), true);
   document.addEventListener('pointercancel', () => hostMsg('touch_end'), true);
+}
+
+/* ---------------- 目标 / 焦点雷达 ---------------- */
+function fmtShort(sec) {
+  if (!(sec > 0)) return '∞';
+  if (sec >= 60) {
+    const m = Math.floor(sec / 60);
+    const s = Math.round(sec % 60);
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+  return sec.toFixed(1);
+}
+
+function applyTarget(t, prefix, withDots) {
+  const nameEl = $(prefix + 'name');
+  const pctEl = $(prefix + 'pct');
+  const hpEl = $(prefix + 'hp');
+  const castEl = $(prefix + 'cast');
+  const castName = $(prefix + 'castname');
+  const castTime = $(prefix + 'casttime');
+  const castFill = $(prefix + 'castfill');
+
+  if (!t || !t.entityId) {
+    nameEl.textContent = '—';
+    pctEl.textContent = '—';
+    hpEl.style.width = '0%';
+    castEl.classList.add('hidden');
+    if (withDots) $('r-tdots').innerHTML = '';
+    return;
+  }
+
+  nameEl.textContent = t.name || `#${t.entityId}`;
+  const pctv = t.maxHp > 0 ? (t.hp / t.maxHp) * 100 : 0;
+  pctEl.textContent = t.maxHp > 0 ? pctv.toFixed(2) + '%' : '—';
+  hpEl.style.width = pctv + '%';
+
+  if (t.isCasting && t.castTotal > 0) {
+    const remain = Math.max(0, t.castTotal - t.castElapsed);
+    castEl.classList.remove('hidden');
+    castName.textContent = t.castName || '咏唱中';
+    castTime.textContent = `${remain.toFixed(1)}s / ${t.castTotal.toFixed(1)}s`;
+    castFill.style.width = Math.min(100, (t.castElapsed / t.castTotal) * 100) + '%';
+    castEl.classList.toggle('danger', remain <= 1.0);
+  } else {
+    castEl.classList.add('hidden');
+  }
+
+  if (withDots) {
+    $('r-tdots').innerHTML = (t.ownStatuses || []).map(st => {
+      const urgent = st.remaining > 0 && st.remaining <= 5;
+      const img = st.iconId ? `<img src="/api/icon/${st.iconId}.png" alt="">` : '';
+      const stack = st.stacks > 0 ? ` x${st.stacks}` : '';
+      return `<span class="dot-chip ${urgent ? 'urgent' : ''}" title="${esc(st.name || ('status ' + st.id))}">${img}${fmtShort(st.remaining)}${stack}</span>`;
+    }).join('');
+  }
+}
+
+function renderRadar(s) {
+  applyTarget(s.target, 'r-t', true);
+  applyTarget(s.focus, 'r-f', false);
 }
 
 connect();

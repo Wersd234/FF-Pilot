@@ -38,6 +38,7 @@ public sealed class Plugin : IDalamudPlugin
         var self = new SelfCollector(objectTable, targetManager, playerState, condition);
         var party = new PartyCollector(partyList, objectTable, dataManager, log);
         var grid = new GridCollector(dataManager, log);
+        var target = new TargetCollector(targetManager, playerState, dataManager, log);
 
         var executor = new GameActionExecutor(
             framework,
@@ -66,7 +67,7 @@ public sealed class Plugin : IDalamudPlugin
             this.configuration.Save();
         }
 
-        this.broadcaster = new SnapshotBroadcaster(self, party, grid, this.server, this.configuration, log);
+        this.broadcaster = new SnapshotBroadcaster(self, party, grid, target, this.server, this.configuration, log);
         this.server.Handler = executor.HandleAsync;
         this.server.HelloProvider = this.broadcaster.BuildHello;
         this.server.IconProvider = iconId => iconExporter.GetPngAsync(iconId);

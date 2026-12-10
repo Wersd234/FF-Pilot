@@ -16,6 +16,37 @@ public sealed class SnapshotDto
     public List<PartyMemberDto> Party { get; set; } = new();
 
     public GridDto Grid { get; set; } = new();
+
+    /// <summary>主目标（可为 null）。</summary>
+    public TargetInfoDto? Target { get; set; }
+
+    /// <summary>焦点目标（可为 null）。</summary>
+    public TargetInfoDto? Focus { get; set; }
+}
+
+/// <summary>目标/焦点的战斗信息：血量、咏唱、以及"我自己挂上去的"状态（DOT 等）。</summary>
+public sealed class TargetInfoDto
+{
+    public uint EntityId { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public uint Hp { get; set; }
+
+    public uint MaxHp { get; set; }
+
+    public bool IsCasting { get; set; }
+
+    public uint CastId { get; set; }
+
+    public string CastName { get; set; } = string.Empty;
+
+    public double CastElapsed { get; set; }
+
+    public double CastTotal { get; set; }
+
+    /// <summary>只包含 SourceId == 本地玩家 的状态（自己的 DOT/团辅）。</summary>
+    public List<StatusDto> OwnStatuses { get; set; } = new();
 }
 
 public sealed class GridDto
