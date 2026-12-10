@@ -29,12 +29,16 @@ public sealed class MainForm : Form
 
     private readonly string[] args;
     private readonly System.Windows.Forms.Timer housekeeping = new() { Interval = 500 };
+    private readonly System.Windows.Forms.Timer cursorTracker = new() { Interval = 30 };
     private readonly NotifyIcon tray;
 
     private WebView2Control? web;
     private bool lastNavigationOk;
     private DateTime lastNavigationAt = DateTime.MinValue;
-    private Point? savedCursor;
+
+    /// <summary>最近一次「光标停在主屏」的位置；副屏上的坐标一律不记录。</summary>
+    private Point? lastPrimaryCursor;
+    private bool anchorCursor;
 
     public MainForm(string[] args)
     {
@@ -57,6 +61,7 @@ public sealed class MainForm : Form
         };
 
         this.housekeeping.Tick += (_, _) => this.Housekeeping();
+        this.cursorTracker.Tick += (_, _) => this.TrackCursor();
         this.Load += (_, _) => this.OnLoaded();
     }
 
@@ -98,6 +103,31 @@ public sealed class MainForm : Form
         this.PlaceOnScreen();
         this.InitializeWebViewAsync();
         this.housekeeping.Start();
+        this.cursorTracker.Start();
+    }
+
+    /// <summary>
+    /// 只缓存「主屏上」的光标位置。触摸时系统会先把光标移到触点（副屏），
+    /// 之后才投递 pointerdown，所以不能等到 touch_start 再读位置。
+    /// </summary>
+    private void TrackCursor()
+    {
+        if (!this.anchorCursor)
+        {
+            return;
+        }
+
+        if (!GetCursorPos(out var p))
+        {
+            return;
+        }
+
+        var point = new Point(p.X, p.Y);
+        var primary = Screen.PrimaryScreen;
+        if (primary is not null && primary.Bounds.Contains(point))
+        {
+            this.lastPrimaryCursor = point;
+        }
     }
 
     protected override void OnShown(EventArgs e)
@@ -147,6 +177,7 @@ public sealed class MainForm : Form
             this.WindowState = FormWindowState.Normal;
             this.Bounds = new Rectangle(80, 80, 1280, 640);
             this.TopMost = false;
+            this.anchorCursor = false;
             Log($"applied (windowed): {this.Bounds}");
             return;
         }
@@ -154,7 +185,9 @@ public sealed class MainForm : Form
         this.WindowState = FormWindowState.Normal;
         this.FormBorderStyle = FormBorderStyle.None;
         this.Bounds = target.Bounds;
-        Log($"applied (fullscreen): {this.Bounds}");
+        // 只有铺在非主屏上才做光标锚定，否则会和用户正常用鼠标打架
+        this.anchorCursor = !target.Primary;
+        Log($"applied (fullscreen): {this.Bounds} anchorCursor={this.anchorCursor}");
     }
 
     private async void InitializeWebViewAsync()
@@ -223,18 +256,18 @@ public sealed class MainForm : Form
         switch (text)
         {
             case "touch_start":
-                if (GetCursorPos(out var current))
-                {
-                    this.savedCursor = new Point(current.X, current.Y);
-                }
-
+                Log("touch_start");
                 break;
 
             case "touch_end":
-                if (this.savedCursor is { } saved)
+                if (this.anchorCursor && this.lastPrimaryCursor is { } saved)
                 {
-                    this.savedCursor = null;
-                    SetCursorPos(saved.X, saved.Y);
+                    var ok = SetCursorPos(saved.X, saved.Y);
+                    Log($"touch_end -> SetCursorPos({saved.X},{saved.Y}) ok={ok}");
+                }
+                else
+                {
+                    Log($"touch_end -> nothing to restore (anchor={this.anchorCursor}, cached={this.lastPrimaryCursor})");
                 }
 
                 break;
@@ -317,6 +350,7 @@ public sealed class MainForm : Form
         if (disposing)
         {
             this.housekeeping.Dispose();
+            this.cursorTracker.Dispose();
             this.tray.Visible = false;
             this.tray.Dispose();
             this.web?.Dispose();
