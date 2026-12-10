@@ -128,6 +128,9 @@ public sealed class GameActionExecutor
             case "set_global_binding":
                 return this.SetGlobalBinding(command);
 
+            case "fill_bindings":
+                return this.FillBindings(command);
+
             case "clear_global_binding":
                 return this.ClearGlobalBinding(command);
 
@@ -380,6 +383,59 @@ public sealed class GameActionExecutor
         this.configuration.SetGlobalBinding(command.Row, null);
         this.configuration.Save();
         return Ack(command, true, null);
+    }
+
+    /// <summary>
+    /// 批量绑定：把同一个热键栏槽位写到一片格子上。
+    /// Row >= 0 表示只这一行；Col >= 0 表示只这一列；都为 -1 表示全部。
+    /// Text == "global" 时作用于火控按钮。
+    /// </summary>
+    private AckDto FillBindings(CommandDto command)
+    {
+        if (command.HotbarId < 0 || command.HotbarId > 9 ||
+            command.SlotIndex < 0 || command.SlotIndex > 11)
+        {
+            return Ack(command, false, "bad_params");
+        }
+
+        var binding = new CellBinding { HotbarId = command.HotbarId, SlotIndex = command.SlotIndex };
+        var count = 0;
+
+        if (string.Equals(command.Text, "global", StringComparison.OrdinalIgnoreCase))
+        {
+            for (var i = 0; i < Math.Max(1, this.configuration.GlobalCount); i++)
+            {
+                this.configuration.SetGlobalBinding(i, binding);
+                count++;
+            }
+        }
+        else
+        {
+            var rows = Math.Max(1, this.configuration.GridRows);
+            var cols = Math.Max(1, this.configuration.GridCols);
+
+            for (var row = 0; row < rows; row++)
+            {
+                for (var col = 0; col < cols; col++)
+                {
+                    if (command.Row >= 0 && row != command.Row)
+                    {
+                        continue;
+                    }
+
+                    if (command.Col >= 0 && col != command.Col)
+                    {
+                        continue;
+                    }
+
+                    this.configuration.SetBinding(row, col, binding);
+                    count++;
+                }
+            }
+        }
+
+        this.configuration.Save();
+        return Ack(command, true, $"filled:{count}");
     }
 
     private AckDto SetBinding(CommandDto command)
