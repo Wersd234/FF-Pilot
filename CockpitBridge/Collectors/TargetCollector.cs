@@ -9,11 +9,12 @@ namespace CockpitBridge.Collectors;
 /// 目标/焦点的战斗信息：血量、咏唱、以及"自己挂上去的"状态。
 /// 全部走 Dalamud 的公开属性（内部是结构体字段读取），只读，framework 线程调用。
 /// </summary>
-public sealed class TargetCollector
+public sealed unsafe class TargetCollector
 {
     private const int MaxOwnStatuses = 8;
 
     private readonly ITargetManager targetManager;
+    private readonly IObjectTable objectTable;
     private readonly IPlayerState playerState;
     private readonly IDataManager dataManager;
     private readonly IPluginLog log;
@@ -23,11 +24,13 @@ public sealed class TargetCollector
 
     public TargetCollector(
         ITargetManager targetManager,
+        IObjectTable objectTable,
         IPlayerState playerState,
         IDataManager dataManager,
         IPluginLog log)
     {
         this.targetManager = targetManager;
+        this.objectTable = objectTable;
         this.playerState = playerState;
         this.dataManager = dataManager;
         this.log = log;
@@ -71,6 +74,9 @@ public sealed class TargetCollector
 
                 this.CollectOwnStatuses(battle, dto);
             }
+
+            // ToT：Character.TargetId 是字段，读出来再按 ObjectId 反查名字
+            dto.TargetOfTargetName = this.ResolveTargetOfTarget(gameObject);
         }
         catch (Exception ex)
         {
@@ -78,6 +84,31 @@ public sealed class TargetCollector
         }
 
         return dto;
+    }
+
+    private unsafe string ResolveTargetOfTarget(IGameObject gameObject)
+    {
+        try
+        {
+            if (gameObject.Address == IntPtr.Zero)
+            {
+                return string.Empty;
+            }
+
+            var character = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)gameObject.Address;
+            var targetId = character->TargetId.Id;
+            if (targetId == 0)
+            {
+                return string.Empty;
+            }
+
+            var target = this.objectTable.SearchById(targetId);
+            return target?.Name.TextValue ?? string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     /// <summary>只保留 SourceId 是自己的状态，等于"我上的 DOT / 团辅"。</summary>

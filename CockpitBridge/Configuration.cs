@@ -12,7 +12,7 @@ namespace CockpitBridge;
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 2;
+    public int Version { get; set; } = 3;
 
     /// <summary>监听端口。被占用时 LocalBridgeServer 会顺延并写回实际端口。</summary>
     public int Port { get; set; } = 37990;
@@ -36,8 +36,14 @@ public sealed class Configuration : IPluginConfiguration
 
     public int GridCols { get; set; } = 6;
 
-    /// <summary>键为 "row,col"，值为绑定的热键栏坐标。M1 只持久化，不消费。</summary>
+    /// <summary>键为 "row,col"，值为绑定的热键栏坐标。</summary>
     public Dictionary<string, CellBinding> Bindings { get; set; } = new();
+
+    /// <summary>全局火控大按钮（3×3）的绑定，键为 "0".."8"，与网格互不影响。</summary>
+    public Dictionary<string, CellBinding> GlobalBindings { get; set; } = new();
+
+    /// <summary>全局火控按钮数量（3×3 = 9）。</summary>
+    public int GlobalCount { get; set; } = 9;
 
     [JsonIgnore]
     private IDalamudPluginInterface? pluginInterface;
@@ -70,6 +76,22 @@ public sealed class Configuration : IPluginConfiguration
         else
         {
             this.Bindings[key] = binding;
+        }
+    }
+
+    public CellBinding? GetGlobalBinding(int index)
+        => this.GlobalBindings.TryGetValue(index.ToString(), out var b) ? b : null;
+
+    public void SetGlobalBinding(int index, CellBinding? binding)
+    {
+        var key = index.ToString();
+        if (binding is null)
+        {
+            this.GlobalBindings.Remove(key);
+        }
+        else
+        {
+            this.GlobalBindings[key] = binding;
         }
     }
 }

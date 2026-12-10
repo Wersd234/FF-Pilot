@@ -88,6 +88,37 @@ public sealed unsafe class GridCollector
         }
     }
 
+    /// <summary>全局火控大按钮（3×3）：与网格用同一套槽位解析，只是绑定表独立。</summary>
+    public void CollectGlobals(Configuration config, PlayerDto player, List<GridCellDto> output)
+    {
+        output.Clear();
+        var module = RaptureHotbarModule.Instance();
+        Dictionary<uint, (double Total, double Remaining)>? cooldowns =
+            config.EnableCooldown ? BuildCooldownMap() : null;
+
+        var count = Math.Max(1, config.GlobalCount);
+        for (var i = 0; i < count; i++)
+        {
+            var cell = new GridCellDto { Row = i, Col = 0 };
+            var binding = config.GetGlobalBinding(i);
+            if (binding is null)
+            {
+                output.Add(cell);
+                continue;
+            }
+
+            cell.Bound = true;
+            cell.Binding = new BindingDto { HotbarId = binding.HotbarId, SlotIndex = binding.SlotIndex };
+
+            if (module is not null)
+            {
+                this.FillSlot(module, binding, cell, cooldowns, player);
+            }
+
+            output.Add(cell);
+        }
+    }
+
     private static string MapKind(RaptureHotbarModule.HotbarSlotType type) => type switch
     {
         RaptureHotbarModule.HotbarSlotType.Empty => "Other",

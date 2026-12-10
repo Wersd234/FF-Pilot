@@ -32,6 +32,7 @@ public sealed class SnapshotBroadcaster
     private readonly PlayerDto player = new();
     private readonly List<PartyMemberDto> partyBuffer = new();
     private readonly GridDto gridBuffer = new();
+    private readonly List<GridCellDto> globalsBuffer = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
 
     private long lastPushMs;
@@ -94,6 +95,7 @@ public sealed class SnapshotBroadcaster
             this.self.Collect(this.player);
             this.party.Collect(this.player, this.partyBuffer);
             this.gridCollector.Collect(this.config, this.partyBuffer, this.player, this.gridBuffer);
+            this.gridCollector.CollectGlobals(this.config, this.player, this.globalsBuffer);
 
             var snapshot = new SnapshotDto
             {
@@ -102,6 +104,7 @@ public sealed class SnapshotBroadcaster
                 Player = this.player,
                 Party = this.partyBuffer,
                 Grid = this.gridBuffer,
+                Globals = this.globalsBuffer,
                 Target = this.targetCollector.CollectTarget(),
                 Focus = this.targetCollector.CollectFocus(),
             };

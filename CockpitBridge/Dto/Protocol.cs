@@ -22,6 +22,9 @@ public sealed class SnapshotDto
 
     /// <summary>焦点目标（可为 null）。</summary>
     public TargetInfoDto? Focus { get; set; }
+
+    /// <summary>全局火控大按钮（3×3），Row 字段复用为按钮序号 0..8。</summary>
+    public List<GridCellDto> Globals { get; set; } = new();
 }
 
 /// <summary>目标/焦点的战斗信息：血量、咏唱、以及"我自己挂上去的"状态（DOT 等）。</summary>
@@ -44,6 +47,9 @@ public sealed class TargetInfoDto
     public double CastElapsed { get; set; }
 
     public double CastTotal { get; set; }
+
+    /// <summary>目标的目标（ToT）的名字，用于确认当前仇恨在谁身上。</summary>
+    public string TargetOfTargetName { get; set; } = string.Empty;
 
     /// <summary>只包含 SourceId == 本地玩家 的状态（自己的 DOT/团辅）。</summary>
     public List<StatusDto> OwnStatuses { get; set; } = new();

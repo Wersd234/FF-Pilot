@@ -208,7 +208,10 @@
   .tele-hint b { color:#cfe3e6; font-weight:400; }
 
   /* ---------- target radar ---------- */
-  .radar { display:flex; flex-direction:column; gap:8px; padding:8px; overflow:hidden; }
+  .radar-wrap { display:flex; flex-direction:column; gap:8px; padding:8px; overflow:hidden; }
+  .radar { display:flex; flex-direction:column; gap:8px; flex:0 0 auto; }
+  .radar-tot { font-size:11px; color:#7f9aa1; margin-top:4px; }
+  .radar-tot b { color:#ffb648; font-weight:400; }
   .radar-block { border:1px solid var(--line); background:#0a1216; padding:8px 10px; }
   .radar-block.focus { opacity:.92; }
   .radar-row { display:flex; align-items:baseline; gap:8px; }
@@ -237,6 +240,25 @@
   }
   .dot-chip img { width:20px; height:20px; object-fit:cover; display:block; }
   .dot-chip.urgent { border-color:var(--rd); color:#ff8b8b; }
+
+  /* ---------- global fire control ---------- */
+  .globals {
+    flex:1; min-height:0; display:grid;
+    grid-template-columns:repeat(3, 1fr); grid-template-rows:repeat(3, 1fr); gap:6px;
+  }
+  .gbtn { position:relative; border:1px solid #223a42; background:#0a1216; overflow:hidden; cursor:pointer; }
+  .gbtn:hover { border-color:#3f8f9c; }
+  .gbtn img { position:absolute; inset:4px; width:calc(100% - 8px); height:calc(100% - 8px); object-fit:cover; display:none; }
+  .gbtn.has-icon img { display:block; }
+  .gbtn .cdarc2 { position:absolute; inset:0; display:none; background:conic-gradient(from 0deg, rgba(3,7,9,.82) calc(var(--p,1) * 360deg), rgba(3,7,9,.12) 0deg); }
+  .gbtn .cdtext2 {
+    position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    font:700 clamp(14px, 2.4vh, 22px)/1 "Cascadia Mono",monospace; color:#fff; text-shadow:0 0 4px #000;
+  }
+  .gbtn .bind2 { position:absolute; right:4px; bottom:2px; font-size:10px; color:#8fb3b9; text-shadow:0 0 3px #000; }
+  .gbtn.unbound { border-style:dashed; border-color:#24363d; }
+  .gbtn.unbound::after { content:"空"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#2c4046; font-size:12px; }
+  .gbtn.unusable img { filter:grayscale(.65) brightness(.75); }
 
   /* ---------- picker ---------- */
   #picker { position:fixed; inset:0; background:rgba(0,0,0,.8); display:none; align-items:center; justify-content:center; z-index:30; }
@@ -288,7 +310,8 @@
   <!-- 右舱：目标 / 焦点雷达 -->
   <section class="panel">
     <div class="panel-head">Target Radar</div>
-    <div class="panel-body radar">
+    <div class="panel-body radar-wrap">
+      <div class="radar">
       <div class="radar-block" id="r-target-block">
         <div class="radar-row">
           <span class="radar-tag">TARGET</span>
@@ -296,6 +319,7 @@
           <span class="radar-pct" id="r-tpct">—</span>
         </div>
         <div class="radar-bar"><i id="r-thp" style="width:0%"></i></div>
+        <div class="radar-tot" id="r-ttot"></div>
 
         <div class="cast hidden" id="r-tcast">
           <div class="cast-row">
@@ -324,6 +348,9 @@
           <div class="cast-bar"><i id="r-fcastfill" style="width:0%"></i></div>
         </div>
       </div>
+      </div>
+
+      <div class="globals" id="globals"></div>
     </div>
   </section>
 </main>
@@ -367,7 +394,7 @@ function connect() {
   ws.onerror = () => log('WS error');
   ws.onmessage = (e) => {
     let msg; try { msg = JSON.parse(e.data); } catch { return; }
-    if (msg.type === 'state_snapshot') { renderHeader(msg); renderParty(msg); renderGrid(msg.grid); renderRadar(msg); }
+    if (msg.type === 'state_snapshot') { renderHeader(msg); renderParty(msg); renderGrid(msg.grid); renderRadar(msg); renderGlobals(msg.globals); }
     else if (msg.type === 'hello') {
       log(`hello: apiLevel=${msg.apiLevel} inGame=${msg.inGame} grid=${msg.grid.rows}x${msg.grid.cols} bound=${msg.grid.bound}`);
       setRowTargetingUI(msg.grid.rowTargeting);
@@ -550,15 +577,17 @@ function kindTag(k) {
 }
 
 function onCellClick(row, col) {
-  if (editMode) { openPicker(row, col); return; }
+  if (editMode) { openPicker({ kind: 'cell', row, col }); return; }
   sfxTap();
   send({ type: 'trigger_cell', row, col });
 }
 
 /* ---------------- picker ---------------- */
-function openPicker(row, col) {
-  pickerTarget = { row, col };
-  $('picker-title').textContent = `绑定 R${row} C${col}`;
+function openPicker(target) {
+  pickerTarget = target;
+  $('picker-title').textContent = target.kind === 'global'
+    ? `绑定 火控 #${target.index}`
+    : `绑定 R${target.row} C${target.col}`;
   pickerRows.innerHTML = '';
   for (let h = 0; h < 10; h++) {
     const div = document.createElement('div');
@@ -567,7 +596,7 @@ function openPicker(row, col) {
     for (let s = 0; s < 12; s++) {
       const b = document.createElement('button');
       b.textContent = s + 1;
-      b.onclick = () => { send({ type: 'set_binding', row, col, hotbarId: h, slotIndex: s }); picker.classList.remove('show'); };
+      b.onclick = () => { applyBinding(target, h, s); picker.classList.remove('show'); };
       div.appendChild(b);
     }
     pickerRows.appendChild(div);
@@ -575,9 +604,23 @@ function openPicker(row, col) {
   picker.classList.add('show');
 }
 
+function applyBinding(target, hotbarId, slotIndex) {
+  if (target.kind === 'global') {
+    send({ type: 'set_global_binding', row: target.index, hotbarId, slotIndex });
+  } else {
+    send({ type: 'set_binding', row: target.row, col: target.col, hotbarId, slotIndex });
+  }
+}
+
 $('picker-cancel').onclick = () => picker.classList.remove('show');
 $('picker-clear').onclick = () => {
-  if (pickerTarget) send({ type: 'clear_binding', row: pickerTarget.row, col: pickerTarget.col });
+  if (pickerTarget) {
+    if (pickerTarget.kind === 'global') {
+      send({ type: 'clear_global_binding', row: pickerTarget.index });
+    } else {
+      send({ type: 'clear_binding', row: pickerTarget.row, col: pickerTarget.col });
+    }
+  }
   picker.classList.remove('show');
 };
 $('btn-edit').onclick = (e) => {
@@ -704,6 +747,11 @@ function applyTarget(t, prefix, withDots) {
   pctEl.textContent = t.maxHp > 0 ? pctv.toFixed(2) + '%' : '—';
   hpEl.style.width = pctv + '%';
 
+  if (prefix === 'r-t') {
+    const totEl = $('r-ttot');
+    totEl.innerHTML = t.targetOfTargetName ? `目标的目标: <b>${esc(t.targetOfTargetName)}</b>` : '';
+  }
+
   if (t.isCasting && t.castTotal > 0) {
     const remain = Math.max(0, t.castTotal - t.castElapsed);
     castEl.classList.remove('hidden');
@@ -728,6 +776,66 @@ function applyTarget(t, prefix, withDots) {
 function renderRadar(s) {
   applyTarget(s.target, 'r-t', true);
   applyTarget(s.focus, 'r-f', false);
+}
+
+/* ---------------- 全局火控 ---------------- */
+const globalsEl = $('globals');
+let gbtns = [];
+
+function buildGlobals(count) {
+  gbtns = [];
+  globalsEl.innerHTML = '';
+  for (let i = 0; i < count; i++) {
+    const el = document.createElement('div');
+    el.className = 'gbtn unbound';
+    el.innerHTML = `<img alt=""><div class="cdarc2"></div><div class="cdtext2"></div><div class="bind2"></div>`;
+    el.onclick = () => onGlobalClick(i);
+    globalsEl.appendChild(el);
+    gbtns.push({
+      el, img: el.querySelector('img'), cd: el.querySelector('.cdarc2'),
+      txt: el.querySelector('.cdtext2'), bind: el.querySelector('.bind2'),
+    });
+  }
+}
+
+function onGlobalClick(index) {
+  if (editMode) { openPicker({ kind: 'global', index }); return; }
+  sfxTap();
+  send({ type: 'trigger_global', row: index });
+}
+
+function renderGlobals(list) {
+  if (!list) return;
+  if (gbtns.length !== list.length) buildGlobals(list.length);
+
+  list.forEach((c, i) => {
+    const v = gbtns[i];
+    if (!v) return;
+    const showEmpty = c.bound && (c.isEmpty || !c.iconId);
+    v.el.classList.toggle('unbound', !c.bound);
+    v.el.classList.toggle('unusable', !!c.bound && !c.isUsable);
+    v.bind.textContent = c.binding ? `H${c.binding.hotbarId + 1}·${c.binding.slotIndex + 1}` : '';
+
+    if (c.bound && !showEmpty && c.iconId) {
+      if (v.img.getAttribute('src') !== `/api/icon/${c.iconId}.png`) v.img.src = `/api/icon/${c.iconId}.png`;
+      v.el.classList.add('has-icon');
+    } else {
+      v.el.classList.remove('has-icon');
+      v.img.removeAttribute('src');
+    }
+
+    const rem = c.cooldownRemaining || 0;
+    if (rem > 0.05) {
+      const total = (c.cooldownTotal && c.cooldownTotal > 0.05) ? c.cooldownTotal : rem;
+      v.cd.style.setProperty('--p', Math.max(0, Math.min(1, rem / total)).toFixed(3));
+      v.cd.style.display = 'block';
+      v.txt.style.display = 'flex';
+      v.txt.textContent = rem >= 60 ? fmtTime(rem) : (rem > 5 ? Math.ceil(rem) : rem.toFixed(1));
+    } else {
+      v.cd.style.display = 'none';
+      v.txt.style.display = 'none';
+    }
+  });
 }
 
 connect();

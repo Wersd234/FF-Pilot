@@ -118,6 +118,15 @@ public sealed class GameActionExecutor
             case "trigger_cell":
                 return this.TriggerCell(command);
 
+            case "trigger_global":
+                return this.TriggerGlobal(command);
+
+            case "set_global_binding":
+                return this.SetGlobalBinding(command);
+
+            case "clear_global_binding":
+                return this.ClearGlobalBinding(command);
+
             case "set_binding":
                 return this.SetBinding(command);
 
@@ -239,6 +248,61 @@ public sealed class GameActionExecutor
         return Ack(command, true, null);
     }
 
+    private unsafe AckDto TriggerGlobal(CommandDto command)
+    {
+        var index = command.Row;
+        if (index < 0 || index >= Math.Max(1, this.configuration.GlobalCount))
+        {
+            return Ack(command, false, "bad_params");
+        }
+
+        var binding = this.configuration.GetGlobalBinding(index);
+        if (binding is null)
+        {
+            return Ack(command, false, "unbound");
+        }
+
+        var module = RaptureHotbarModule.Instance();
+        if (module == null)
+        {
+            return Ack(command, false, "not_in_game");
+        }
+
+        var result = module->ExecuteSlotById((uint)binding.HotbarId, (uint)binding.SlotIndex);
+        this.log.Debug($"[MS-HUD] global #{index} ExecuteSlotById({binding.HotbarId},{binding.SlotIndex}) -> {result}");
+        return Ack(command, true, null);
+    }
+
+    private AckDto SetGlobalBinding(CommandDto command)
+    {
+        if (command.Row < 0 || command.Row >= Math.Max(1, this.configuration.GlobalCount) ||
+            command.HotbarId < 0 || command.HotbarId > 9 ||
+            command.SlotIndex < 0 || command.SlotIndex > 11)
+        {
+            return Ack(command, false, "bad_params");
+        }
+
+        this.configuration.SetGlobalBinding(command.Row, new CellBinding
+        {
+            HotbarId = command.HotbarId,
+            SlotIndex = command.SlotIndex,
+        });
+        this.configuration.Save();
+        return Ack(command, true, null);
+    }
+
+    private AckDto ClearGlobalBinding(CommandDto command)
+    {
+        if (command.Row < 0 || command.Row >= Math.Max(1, this.configuration.GlobalCount))
+        {
+            return Ack(command, false, "bad_params");
+        }
+
+        this.configuration.SetGlobalBinding(command.Row, null);
+        this.configuration.Save();
+        return Ack(command, true, null);
+    }
+
     private AckDto SetBinding(CommandDto command)
     {
         if (command.Row < 0 || command.Row >= this.configuration.GridRows ||
@@ -292,6 +356,7 @@ public sealed class GameActionExecutor
         key = command.Type switch
         {
             "trigger_cell" => this.PendingCellKey(command),
+            "trigger_global" => $"global:{command.Row}",
             "target_member" => $"target:{command.EntityId}",
             _ => string.Empty,
         };
