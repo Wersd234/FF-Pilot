@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using CockpitBridge.Dto;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 
@@ -12,6 +14,19 @@ namespace CockpitBridge.Collectors;
 public sealed unsafe class TargetCollector
 {
     private const int MaxOwnStatuses = 8;
+
+    /// <summary>四奶的 DOT 名字（国服文本）。用 SourceId 过滤后再按名字挑，避免把搭档的毒算成自己的。</summary>
+    private static readonly HashSet<string> HealerDotNames = new()
+    {
+        // 白魔
+        "疾风", "烈风", "天辉",
+        // 学者
+        "毒菌", "猛毒菌", "蛊毒法",
+        // 占星
+        "烧灼", "炽灼", "焚灼",
+        // 贤者
+        "均衡注药", "均衡注药II", "均衡注药III",
+    };
 
     private readonly ITargetManager targetManager;
     private readonly IObjectTable objectTable;
@@ -74,6 +89,22 @@ public sealed unsafe class TargetCollector
 
                 this.CollectOwnStatuses(battle, dto);
                 this.CollectAllStatuses(battle, dto);
+            }
+
+            dto.IsHostileTarget = gameObject.ObjectKind == ObjectKind.BattleNpc;
+
+            // 自己的 DOT：OwnStatuses 已经按 SourceId 过滤过，这里只按名字挑
+            if (dto.IsHostileTarget)
+            {
+                foreach (var own in dto.OwnStatuses)
+                {
+                    if (own.Remaining > 0 && HealerDotNames.Contains(own.Name))
+                    {
+                        dto.DotName = own.Name;
+                        dto.DotRemaining = own.Remaining;
+                        break;
+                    }
+                }
             }
 
             // ToT：Character.TargetId 是字段，读出来再按 ObjectId 反查名字

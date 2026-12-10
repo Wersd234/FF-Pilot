@@ -211,15 +211,19 @@
   /* ---------- target radar ---------- */
   .radar-wrap { display:flex; flex-direction:column; gap:8px; padding:8px; overflow:hidden; }
   .radar { display:flex; flex-direction:column; gap:8px; flex:0 0 auto; }
-  .radar-tot { font-size:11px; color:#7f9aa1; margin-top:4px; }
+  .radar-tot { font-size:11px; color:#7f9aa1; flex:1; }
   .radar-tot b { color:#ffb648; font-weight:400; }
 
-  .radar-meta { display:flex; align-items:center; gap:8px; margin-top:5px; font-size:11px; }
-  .dotline { color:#ffb648; font-variant-numeric:tabular-nums; }
-  .dotline.urgent { color:#ff5b47; }
-  .mits { margin-left:auto; display:flex; gap:4px; }
-  .mit { padding:0 5px; height:16px; line-height:15px; border:1px solid #223a42; color:#3a4c52; font-size:10px; }
-  .mit.on { border-color:#ffb648; color:#ffb648; }
+  .radar-sub { display:flex; align-items:center; gap:10px; margin-top:5px; }
+  .dotstate {
+    position:relative; min-width:104px; text-align:center; padding:2px 8px 5px;
+    border:1px solid #223a42; font-size:11px; color:#3a4c52; flex:none;
+  }
+  .dotstate .dotbar { position:absolute; left:0; bottom:0; height:2px; width:0%; background:var(--am); }
+  .dotstate.on { border-color:#ffb648; color:#ffb648; }
+  .dotstate.nodot { border-color:#ff8b3d; color:#ff8b3d; }
+  .dotstate.warn { animation: dotblink .9s ease-in-out infinite; }
+  @keyframes dotblink { 0%,100% { opacity:1; } 50% { opacity:.4; } }
 
   .reactor-extra { margin-top:auto; display:flex; flex-direction:column; gap:4px; border-top:1px solid #17262c; padding-top:6px; }
   .rlights { display:flex; gap:5px; }
@@ -277,6 +281,7 @@
   .rbar > i { position:absolute; inset:0 auto 0 0; background:linear-gradient(90deg,#1d4d7a,#4aa8ff); }
   .rval { font-size:11px; color:#cfe3e6; font-variant-numeric:tabular-nums; }
   .rtext { color:#cfe3e6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .rtext.on { color:var(--gr); }
 
   /* ---------- global fire control ---------- */
   .globals {
@@ -356,10 +361,12 @@
           <span class="radar-pct" id="r-tpct">—</span>
         </div>
         <div class="radar-bar"><i id="r-thp" style="width:0%"></i></div>
-        <div class="radar-tot" id="r-ttot"></div>
-        <div class="radar-meta">
-          <span class="dotline" id="r-dotline"></span>
-          <span class="mits" id="r-mits"></span>
+        <div class="radar-sub">
+          <span class="radar-tot" id="r-ttot"></span>
+          <span class="dotstate" id="r-dotstate">
+            <span class="dotlabel">DOT —</span>
+            <i class="dotbar"></i>
+          </span>
         </div>
 
         <div class="cast hidden" id="r-tcast">
@@ -792,6 +799,7 @@ function applyTarget(t, prefix, withDots) {
     hpEl.style.width = '0%';
     castEl.classList.add('hidden');
     if (withDots) $('r-tdots').innerHTML = '';
+    if (prefix === 'r-t') renderDotState(null);
     return;
   }
 
@@ -803,25 +811,7 @@ function applyTarget(t, prefix, withDots) {
   if (prefix === 'r-t') {
     const totEl = $('r-ttot');
     totEl.innerHTML = t.targetOfTargetName ? `目标的目标: <b>${esc(t.targetOfTargetName)}</b>` : '';
-
-    // 团减灯：雪仇 / 牵制 / 昏乱
-    const list = t.statuses || [];
-    $('r-mits').innerHTML = MIT_DEFS.map(def => {
-      const hit = list.find(x => x.id === def.id);
-      return `<span class="mit ${hit ? 'on' : ''}">${def.label}${hit ? ' ' + fmtShort(hit.remaining) : ''}</span>`;
-    }).join('');
-
-    // 自己的 DOT：取最快到期那条
-    const own = (t.ownStatuses || []).filter(x => x.remaining > 0);
-    const dotEl = $('r-dotline');
-    if (own.length === 0) {
-      dotEl.textContent = '';
-      dotEl.className = 'dotline';
-    } else {
-      const min = Math.min.apply(null, own.map(x => x.remaining));
-      dotEl.textContent = `DOT: ${min.toFixed(1)}s`;
-      dotEl.className = 'dotline' + (min <= 3 ? ' urgent' : '');
-    }
+    renderDotState(t);
   }
 
   if (t.isCasting && t.castTotal > 0) {
@@ -845,18 +835,49 @@ function applyTarget(t, prefix, withDots) {
   }
 }
 
+/* ---------------- DOT 状态块 ---------------- */
+function renderDotState(t) {
+  const el = $('r-dotstate');
+  const label = el.querySelector('.dotlabel');
+  const bar = el.querySelector('.dotbar');
+
+  el.className = 'dotstate';
+  bar.style.width = '0%';
+
+  if (!t || !t.entityId) {
+    el.style.visibility = 'hidden';
+    label.textContent = '';
+    return;
+  }
+
+  el.style.visibility = 'visible';
+
+  // 队友目标：不做 DOT 判断，暗灰占位
+  if (!t.isHostileTarget) {
+    label.textContent = 'DOT —';
+    return;
+  }
+
+  const rem = t.dotRemaining;
+  if (rem == null || rem <= 0) {
+    el.classList.add('nodot');
+    label.textContent = 'NO DOT';
+    return;
+  }
+
+  el.classList.add('on');
+  if (rem <= 3.5) el.classList.add('warn');
+  label.textContent = `DOT ${rem.toFixed(1)}s`;
+  // 治疗 DOT 通常 30 秒，按 30 折算底边进度
+  bar.style.width = Math.min(100, (rem / 30) * 100) + '%';
+}
+
 function renderRadar(s) {
   applyTarget(s.target, 'r-t', true);
   applyTarget(s.focus, 'r-f', false);
 }
 
 /* ---------------- 反应炉附加：状态灯 / 搭档 / 计数 ---------------- */
-const MIT_DEFS = [
-  { id: 1193, label: '雪仇' },
-  { id: 1195, label: '牵制' },
-  { id: 1203, label: '昏乱' },
-];
-
 const SELF_BUFF_DEFS = [
   { id: 167, label: '即刻' },
   { id: 160, label: '防击退' },
@@ -964,7 +985,7 @@ function renderGauge(g) {
 
     if (p.kind === 'text') {
       return `<div class="rpart"><span class="rlabel">${esc(p.label)}</span>
-        <span class="rtext">${esc(p.text || '—')}</span></div>`;
+        <span class="rtext ${p.active ? 'on' : ''}">${esc(p.text || '—')}</span></div>`;
     }
 
     let pips = '';

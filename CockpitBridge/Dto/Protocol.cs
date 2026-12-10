@@ -54,6 +54,9 @@ public sealed class GaugePartDto
     public double Timer { get; set; }
 
     public string Text { get; set; } = string.Empty;
+
+    /// <summary>text 类型是否处于"已激活"状态（用于高亮，如均衡 ACTIVE）。</summary>
+    public bool Active { get; set; }
 }
 
 /// <summary>目标/焦点的战斗信息：血量、咏唱、以及"我自己挂上去的"状态（DOT 等）。</summary>
@@ -79,6 +82,15 @@ public sealed class TargetInfoDto
 
     /// <summary>目标的目标（ToT）的名字，用于确认当前仇恨在谁身上。</summary>
     public string TargetOfTargetName { get; set; } = string.Empty;
+
+    /// <summary>是否是敌对目标（BattleNpc）。前端用它区分"队友"和"该上毒的怪"。</summary>
+    public bool IsHostileTarget { get; set; }
+
+    /// <summary>自己挂在这只怪身上的治疗 DOT 剩余秒数；没有则为 null。</summary>
+    public double? DotRemaining { get; set; }
+
+    /// <summary>那条 DOT 的名字（用于提示是哪一个）。</summary>
+    public string DotName { get; set; } = string.Empty;
 
     /// <summary>只包含 SourceId == 本地玩家 的状态（自己的 DOT/团辅）。</summary>
     public List<StatusDto> OwnStatuses { get; set; } = new();

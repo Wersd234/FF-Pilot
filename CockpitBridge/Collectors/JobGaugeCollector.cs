@@ -54,7 +54,7 @@ public sealed class JobGaugeCollector
             {
                 new GaugePartDto { Label = "蛇胆", Kind = "pips", Value = g.Addersgall, Max = 3, Timer = g.AddersgallTimer / 1000.0 },
                 new GaugePartDto { Label = "红豆", Kind = "pips", Value = g.Addersting, Max = 3 },
-                new GaugePartDto { Label = "欧克拉西亚", Kind = "text", Text = g.Eukrasia ? "READY" : "—" },
+                new GaugePartDto { Label = "均衡", Kind = "text", Text = g.Eukrasia ? "ACTIVE" : "OFF", Active = g.Eukrasia },
             },
         };
     }
@@ -62,13 +62,21 @@ public sealed class JobGaugeCollector
     private GaugeDto CollectWhm()
     {
         var g = this.gauges.Get<WHMGauge>();
+        var lilyTimer = g.LilyTimer / 1000.0;
         return new GaugeDto
         {
             Job = "WHM",
             Parts =
             {
-                new GaugePartDto { Label = "百合", Kind = "pips", Value = g.Lily, Max = 3, Timer = g.LilyTimer / 1000.0 },
+                new GaugePartDto { Label = "百合", Kind = "pips", Value = g.Lily, Max = 3, Timer = lilyTimer },
                 new GaugePartDto { Label = "血百合", Kind = "pips", Value = g.BloodLily, Max = 3 },
+                new GaugePartDto
+                {
+                    Label = "百合充能",
+                    Kind = "text",
+                    Text = g.Lily >= 3 ? "FULL" : $"{lilyTimer:F1}s",
+                    Active = g.Lily >= 3,
+                },
             },
         };
     }
@@ -83,7 +91,13 @@ public sealed class JobGaugeCollector
             {
                 new GaugePartDto { Label = "以太超流", Kind = "pips", Value = g.Aetherflow, Max = 3 },
                 new GaugePartDto { Label = "妖精值", Kind = "bar", Value = g.FairyGauge, Max = 100 },
-                new GaugePartDto { Label = "炽天", Kind = "text", Text = g.SeraphTimer > 0 ? $"{g.SeraphTimer / 1000.0:F1}s" : "—" },
+                new GaugePartDto
+                {
+                    Label = "炽天使",
+                    Kind = "text",
+                    Text = g.SeraphTimer > 0 ? $"{g.SeraphTimer / 1000.0:F1}s" : "OFF",
+                    Active = g.SeraphTimer > 0,
+                },
             },
         };
     }
@@ -96,8 +110,15 @@ public sealed class JobGaugeCollector
             Job = "AST",
             Parts =
             {
-                new GaugePartDto { Label = "抽到的牌", Kind = "text", Text = this.CardsText(g) },
-                new GaugePartDto { Label = "皇冠", Kind = "text", Text = CardName(g.DrawnCrownCard) },
+                new GaugePartDto { Label = "手牌", Kind = "text", Text = this.CardsText(g) },
+                new GaugePartDto { Label = "王冠", Kind = "text", Text = CardName(g.DrawnCrownCard) },
+                new GaugePartDto
+                {
+                    Label = "发卡",
+                    Kind = "text",
+                    Text = g.ActiveDraw == DrawType.Astral ? "星象" : "灵象",
+                    Active = true,
+                },
             },
         };
     }
