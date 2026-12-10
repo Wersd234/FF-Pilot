@@ -241,6 +241,27 @@
   .dot-chip img { width:20px; height:20px; object-fit:cover; display:block; }
   .dot-chip.urgent { border-color:var(--rd); color:#ff8b8b; }
 
+  /* ---------- core reactor ---------- */
+  .bottom-row { display:flex; gap:8px; flex:1; min-height:0; }
+  .reactor {
+    flex:0 0 44%; border:1px solid var(--line); background:#0a1216; padding:6px 8px;
+    display:flex; flex-direction:column; gap:4px; overflow:hidden;
+  }
+  .reactor-head { font-size:10px; letter-spacing:.16em; color:#6d868c; }
+  .reactor-head b { color:var(--cy); font-weight:400; }
+  .reactor-body { display:flex; flex-direction:column; gap:7px; overflow:hidden; }
+  .reactor-empty { color:#2c4046; font-size:11px; padding:6px 0; }
+  .rpart { display:flex; align-items:center; gap:6px; font-size:12px; }
+  .rlabel { width:62px; color:#8fb3b9; flex:none; }
+  .pips { display:flex; gap:5px; }
+  .pip { width:12px; height:12px; border:1px solid #2c4a52; background:#0d161a; transform:rotate(45deg); }
+  .pip.on { background:var(--cy); border-color:var(--cy); box-shadow:0 0 5px rgba(53,240,224,.4); }
+  .rtimer { margin-left:auto; color:#ffb648; font-variant-numeric:tabular-nums; font-size:11px; }
+  .rbar { flex:1; height:8px; background:#0d161a; position:relative; }
+  .rbar > i { position:absolute; inset:0 auto 0 0; background:linear-gradient(90deg,#1d4d7a,#4aa8ff); }
+  .rval { font-size:11px; color:#cfe3e6; font-variant-numeric:tabular-nums; }
+  .rtext { color:#cfe3e6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
   /* ---------- global fire control ---------- */
   .globals {
     flex:1; min-height:0; display:grid;
@@ -350,7 +371,13 @@
       </div>
       </div>
 
-      <div class="globals" id="globals"></div>
+      <div class="bottom-row">
+        <div class="reactor">
+          <div class="reactor-head">CORE REACTOR <b id="reactor-job"></b></div>
+          <div id="reactor" class="reactor-body"></div>
+        </div>
+        <div class="globals" id="globals"></div>
+      </div>
     </div>
   </section>
 </main>
@@ -394,7 +421,7 @@ function connect() {
   ws.onerror = () => log('WS error');
   ws.onmessage = (e) => {
     let msg; try { msg = JSON.parse(e.data); } catch { return; }
-    if (msg.type === 'state_snapshot') { renderHeader(msg); renderParty(msg); renderGrid(msg.grid); renderRadar(msg); renderGlobals(msg.globals); }
+    if (msg.type === 'state_snapshot') { renderHeader(msg); renderParty(msg); renderGrid(msg.grid); renderRadar(msg); renderGlobals(msg.globals); renderGauge(msg.gauge); }
     else if (msg.type === 'hello') {
       log(`hello: apiLevel=${msg.apiLevel} inGame=${msg.inGame} grid=${msg.grid.rows}x${msg.grid.cols} bound=${msg.grid.bound}`);
       setRowTargetingUI(msg.grid.rowTargeting);
@@ -836,6 +863,36 @@ function renderGlobals(list) {
       v.txt.style.display = 'none';
     }
   });
+}
+
+/* ---------------- 职业量谱（反应炉） ---------------- */
+function renderGauge(g) {
+  const body = $('reactor');
+  $('reactor-job').textContent = g && g.job ? g.job : '';
+  if (!g || !g.parts || g.parts.length === 0) {
+    body.innerHTML = '<div class="reactor-empty">当前职业无量谱面板</div>';
+    return;
+  }
+
+  body.innerHTML = g.parts.map(p => {
+    if (p.kind === 'bar') {
+      const w = p.max > 0 ? Math.min(100, (p.value / p.max) * 100) : 0;
+      return `<div class="rpart"><span class="rlabel">${esc(p.label)}</span>
+        <div class="rbar"><i style="width:${w}%"></i></div>
+        <span class="rval">${p.value}/${p.max}</span></div>`;
+    }
+
+    if (p.kind === 'text') {
+      return `<div class="rpart"><span class="rlabel">${esc(p.label)}</span>
+        <span class="rtext">${esc(p.text || '—')}</span></div>`;
+    }
+
+    let pips = '';
+    for (let i = 0; i < p.max; i++) pips += `<span class="pip ${i < p.value ? 'on' : ''}"></span>`;
+    const timer = p.timer > 0 ? `<span class="rtimer">${p.timer.toFixed(1)}s</span>` : '';
+    return `<div class="rpart"><span class="rlabel">${esc(p.label)}</span>
+      <span class="pips">${pips}</span>${timer}</div>`;
+  }).join('');
 }
 
 connect();

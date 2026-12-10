@@ -25,6 +25,7 @@ public sealed class SnapshotBroadcaster
     private readonly PartyCollector party;
     private readonly GridCollector gridCollector;
     private readonly TargetCollector targetCollector;
+    private readonly JobGaugeCollector gaugeCollector;
     private readonly LocalBridgeServer server;
     private readonly Configuration config;
     private readonly IPluginLog log;
@@ -44,6 +45,7 @@ public sealed class SnapshotBroadcaster
         PartyCollector party,
         GridCollector gridCollector,
         TargetCollector targetCollector,
+        JobGaugeCollector gaugeCollector,
         LocalBridgeServer server,
         Configuration config,
         IPluginLog log)
@@ -52,6 +54,7 @@ public sealed class SnapshotBroadcaster
         this.party = party;
         this.gridCollector = gridCollector;
         this.targetCollector = targetCollector;
+        this.gaugeCollector = gaugeCollector;
         this.server = server;
         this.config = config;
         this.log = log;
@@ -107,6 +110,7 @@ public sealed class SnapshotBroadcaster
                 Globals = this.globalsBuffer,
                 Target = this.targetCollector.CollectTarget(),
                 Focus = this.targetCollector.CollectFocus(),
+                Gauge = this.gaugeCollector.Collect(),
             };
 
             var payload = JsonSerializer.Serialize(snapshot, JsonOptions);

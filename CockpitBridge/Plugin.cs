@@ -26,6 +26,7 @@ public sealed class Plugin : IDalamudPlugin
         IPlayerState playerState,
         ICondition condition,
         IDataManager dataManager,
+        IJobGauges jobGauges,
         ITextureProvider textureProvider,
         ITextureReadbackProvider textureReadbackProvider)
     {
@@ -39,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
         var party = new PartyCollector(partyList, objectTable, dataManager, log);
         var grid = new GridCollector(dataManager, log);
         var target = new TargetCollector(targetManager, objectTable, playerState, dataManager, log);
+        var jobGauge = new JobGaugeCollector(jobGauges, playerState, log);
 
         var executor = new GameActionExecutor(
             framework,
@@ -67,7 +69,7 @@ public sealed class Plugin : IDalamudPlugin
             this.configuration.Save();
         }
 
-        this.broadcaster = new SnapshotBroadcaster(self, party, grid, target, this.server, this.configuration, log);
+        this.broadcaster = new SnapshotBroadcaster(self, party, grid, target, jobGauge, this.server, this.configuration, log);
         this.server.Handler = executor.HandleAsync;
         this.server.HelloProvider = this.broadcaster.BuildHello;
         this.server.IconProvider = iconId => iconExporter.GetPngAsync(iconId);

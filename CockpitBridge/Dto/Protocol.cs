@@ -25,6 +25,35 @@ public sealed class SnapshotDto
 
     /// <summary>全局火控大按钮（3×3），Row 字段复用为按钮序号 0..8。</summary>
     public List<GridCellDto> Globals { get; set; } = new();
+
+    /// <summary>职业量谱（目前支持四个奶妈），其他职业为 null。</summary>
+    public GaugeDto? Gauge { get; set; }
+}
+
+/// <summary>职业量谱的通用表示：由若干"段数/进度条/文本"组成，前端不认职业。</summary>
+public sealed class GaugeDto
+{
+    public string Job { get; set; } = string.Empty;
+
+    public List<GaugePartDto> Parts { get; set; } = new();
+}
+
+public sealed class GaugePartDto
+{
+    /// <summary>显示名，如"蛇胆"。</summary>
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>pips（离散格）| bar（进度）| text（纯文本）。</summary>
+    public string Kind { get; set; } = "pips";
+
+    public int Value { get; set; }
+
+    public int Max { get; set; }
+
+    /// <summary>剩余秒数（进度条用）。</summary>
+    public double Timer { get; set; }
+
+    public string Text { get; set; } = string.Empty;
 }
 
 /// <summary>目标/焦点的战斗信息：血量、咏唱、以及"我自己挂上去的"状态（DOT 等）。</summary>
