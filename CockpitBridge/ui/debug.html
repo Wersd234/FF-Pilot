@@ -6,7 +6,8 @@
 <style>
   :root {
     --bg:#05080a; --panel:#0b1114; --line:#1d2b31; --cy:#35f0e0; --gr:#43ff9b;
-    --am:#ffb648; --rd:#ff3b47; --tx:#cfe3e6; --rows:8; --cols:5;
+    --am:#ffb648; --rd:#ff3b47; --tx:#cfe3e6; --rows:8; --cols:6;
+    --gap:4px; --cell:76px; --label:104px;
     --w-left: 26%;
   }
   * { box-sizing: border-box; }
@@ -58,10 +59,38 @@
   .num { text-align:right; font-variant-numeric:tabular-nums; }
   .muted { color:#6d868c; }
 
+  /* ---------- ally rows（与网格行等高对齐） ---------- */
+  #party { display:flex; flex-direction:column; gap:var(--gap); padding:4px; overflow:hidden; }
+  .ally {
+    height:var(--cell); display:flex; flex-direction:column; justify-content:center; gap:3px;
+    padding:4px 8px; border:1px solid var(--line); background:#0a1216; cursor:pointer; overflow:hidden;
+  }
+  .ally:hover { border-color:#3f8f9c; }
+  .ally.sel { border-color:var(--cy); box-shadow:inset 0 0 8px rgba(53,240,224,.22); }
+  .ally.dead { opacity:.55; }
+  .ally .row1 { display:flex; align-items:center; gap:6px; font-size:12px; min-width:0; }
+  .ally .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ally .hpnum { font-variant-numeric:tabular-nums; font-size:11px; white-space:nowrap; }
+  .ally .down { color:var(--rd); font-size:10px; }
+  .ally .hpbar { position:relative; height:9px; background:#101a1e; }
+  .ally .hpbar > i { position:absolute; inset:0 auto 0 0; }
+  .ally .hpbar.ok   > i { background:var(--gr); }
+  .ally .hpbar.warn > i { background:var(--am); }
+  .ally .hpbar.crit > i { background:var(--rd); }
+  .ally .hpbar > b { position:absolute; inset:0 auto 0 0; background:rgba(255,182,72,.5); }
+  .ally .row3 { display:flex; align-items:center; gap:6px; height:16px; min-width:0; }
+  .ally .mpbar { position:relative; width:56px; height:3px; background:#101a1e; flex:none; }
+  .ally .mpbar > i { position:absolute; inset:0 auto 0 0; background:#4aa8ff; }
+  .ally .buffs { display:flex; gap:2px; overflow:hidden; }
+  .ally .buff {
+    min-width:16px; height:16px; padding:0 2px; font-size:9px; flex:none;
+    display:flex; align-items:center; justify-content:center;
+    background:#13212a; border:1px solid #24363d; color:#9fd0d6;
+  }
+
   /* ---------- weapon grid ---------- */
   #grid-wrap { flex:1; min-height:0; padding:4px; display:flex; }
   #grid {
-    --gap: 4px; --cell: 76px; --label: 104px;
     margin: 0;                        /* 贴近左侧队伍列表 */
     display:grid;
     gap: var(--gap);
@@ -149,12 +178,7 @@
   <!-- 左舱：队伍 -->
   <section class="panel">
     <div class="panel-head">Ally Status <span class="muted" id="party-count"></span></div>
-    <div class="panel-body">
-      <table>
-        <thead><tr class="muted" style="font-size:11px"><td>#</td><td>JOB</td><td>NAME</td><td style="width:30%">HP</td><td class="num">HP</td><td>MP</td><td>BUFF</td></tr></thead>
-        <tbody id="party"></tbody>
-      </table>
-    </div>
+    <div class="panel-body" id="party"></div>
   </section>
 
   <!-- 右舱：8×N 技能网格 -->
@@ -251,21 +275,34 @@ function renderParty(s) {
   const p = s.player || {};
   partyNames = (s.party || []).map(m => m.name);
   $('party-count').textContent = `(${(s.party || []).length}/8)`;
+
   partyEl.innerHTML = (s.party || []).map(m => {
     const hp = pct(m.hp, m.maxHp);
+    const mp = pct(m.mp, m.maxMp);
     const sel = m.entityId === p.targetEntityId;
-    return `<tr class="row ${sel ? 'sel' : ''} ${m.isDead ? 'dead' : ''}" data-id="${m.entityId}">
-      <td class="muted">${m.index}</td>
-      <td><span class="job ${m.role}">${m.jobAbbr}</span></td>
-      <td>${esc(m.name)}${m.isDead ? ' <span style="color:var(--rd)">DWN</span>' : ''}</td>
-      <td><div class="bar"><i style="width:${hp}%"></i>${m.shieldPct ? `<b style="width:${Math.min(100, hp + m.shieldPct)}%"></b>` : ''}</div></td>
-      <td class="num">${m.hp}</td>
-      <td class="muted">${m.mp}</td>
-      <td class="muted">${(m.statuses || []).slice(0, 3).map(st => `${st.id}(${Math.round(st.remaining)})`).join(' ')}</td>
-    </tr>`;
+    const band = hp > 70 ? 'ok' : hp > 30 ? 'warn' : 'crit';
+    const buffs = (m.statuses || []).slice(0, 5).map(st => {
+      const t = st.remaining > 0 ? Math.round(st.remaining) : '∞';
+      return `<span class="buff" title="status ${st.id}">${t}</span>`;
+    }).join('');
+
+    return `<div class="ally ${sel ? 'sel' : ''} ${m.isDead ? 'dead' : ''}" data-id="${m.entityId}">
+      <div class="row1">
+        <span class="job ${m.role}">${m.jobAbbr}</span>
+        <span class="nm">${esc(m.name)}</span>
+        ${m.isDead ? '<span class="down">DWN</span>' : ''}
+        <span class="hpnum">${m.hp}<span class="muted">/${m.maxHp}</span></span>
+      </div>
+      <div class="hpbar ${band}"><i style="width:${hp}%"></i>${m.shieldPct ? `<b style="width:${Math.min(100, hp + m.shieldPct)}%"></b>` : ''}</div>
+      <div class="row3">
+        <span class="mpbar">${m.maxMp > 0 ? `<i style="width:${mp}%"></i>` : ''}</span>
+        <span class="buffs">${buffs}</span>
+      </div>
+    </div>`;
   }).join('');
-  partyEl.querySelectorAll('tr.row').forEach(tr => {
-    tr.onclick = () => send({ type: 'target_member', entityId: Number(tr.dataset.id) });
+
+  partyEl.querySelectorAll('.ally').forEach(el => {
+    el.onclick = () => send({ type: 'target_member', entityId: Number(el.dataset.id) });
   });
 }
 
@@ -307,10 +344,10 @@ function layoutGrid() {
   if (!wrap || builtRows < 1 || builtCols < 1) return;
   const gap = 4;
   const headerH = document.querySelector('header').offsetHeight;
-  const availH = window.innerHeight - headerH - 16 - 32 - 10;   // 头部/内边距/面板标题/余量
+  const availH = window.innerHeight - headerH - 16 - 32 - 16;   // 头部/内边距/面板标题/列表内边距
   // 8 行是高度硬上限：格子边长只由高度决定，这样才是正方形
   const cell = Math.max(44, Math.floor((availH - gap * (builtRows - 1)) / builtRows));
-  gridEl.style.setProperty('--cell', cell + 'px');
+  document.documentElement.style.setProperty('--cell', cell + 'px');
 }
 window.addEventListener('resize', () => layoutGrid());
 
