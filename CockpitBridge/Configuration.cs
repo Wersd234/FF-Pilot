@@ -12,7 +12,7 @@ namespace CockpitBridge;
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 3;
+    public int Version { get; set; } = 4;
 
     /// <summary>监听端口。被占用时 LocalBridgeServer 会顺延并写回实际端口。</summary>
     public int Port { get; set; } = 37990;
@@ -42,8 +42,8 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>全局火控大按钮（3×3）的绑定，键为 "0".."8"，与网格互不影响。</summary>
     public Dictionary<string, CellBinding> GlobalBindings { get; set; } = new();
 
-    /// <summary>全局火控按钮数量（3×3 = 9）。</summary>
-    public int GlobalCount { get; set; } = 9;
+    /// <summary>全局火控按钮数量（4×4 = 16）。</summary>
+    public int GlobalCount { get; set; } = 16;
 
     [JsonIgnore]
     private IDalamudPluginInterface? pluginInterface;
@@ -57,8 +57,16 @@ public sealed class Configuration : IPluginConfiguration
         {
             this.GridCols = Math.Max(this.GridCols, 6);
             this.Version = 2;
-            this.Save();
         }
+
+        // v3 → v4：全局火控从 3×3(9) 扩到 4×4(16)
+        if (this.Version < 4)
+        {
+            this.GlobalCount = Math.Max(this.GlobalCount, 16);
+            this.Version = 4;
+        }
+
+        this.Save();
     }
 
     public void Save() => this.pluginInterface?.SavePluginConfig(this);
