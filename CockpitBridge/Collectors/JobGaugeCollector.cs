@@ -105,47 +105,47 @@ public sealed class JobGaugeCollector
     private GaugeDto CollectAst()
     {
         var g = this.gauges.Get<ASTGauge>();
+        var astral = g.ActiveDraw == DrawType.Astral;
+
         return new GaugeDto
         {
             Job = "AST",
+            Note = astral ? "星极牌组" : "灵极牌组",
             Parts =
             {
-                new GaugePartDto { Label = "手牌", Kind = "text", Text = this.CardsText(g) },
-                new GaugePartDto { Label = "王冠", Kind = "text", Text = CardName(g.DrawnCrownCard) },
-                new GaugePartDto
-                {
-                    Label = "发卡",
-                    Kind = "text",
-                    Text = g.ActiveDraw == DrawType.Astral ? "星象" : "灵象",
-                    Active = true,
-                },
+                CardSlot("出卡 I", g.Card1),
+                CardSlot("出卡 II", g.Card2),
+                CardSlot("出卡 III", g.Card3),
+                CardSlot("小奥秘", g.DrawnCrownCard),
             },
         };
     }
 
-    private string CardsText(ASTGauge gauge)
+    private static GaugePartDto CardSlot(string slot, CardType card)
     {
-        var parts = new[]
+        var (name, effect, tone) = CardInfo(card);
+        return new GaugePartDto
         {
-            CardName(gauge.Card1),
-            CardName(gauge.Card2),
-            CardName(gauge.Card3),
+            Label = slot,
+            Kind = "card",
+            Text = name.Length > 0 ? name : "已发",
+            Effect = effect,
+            Tone = tone,
+            Active = name.Length > 0,
         };
-
-        var filled = Array.FindAll(parts, p => p.Length > 0);
-        return filled.Length == 0 ? "—" : string.Join(" / ", filled);
     }
 
-    private static string CardName(CardType card) => card switch
+    /// <summary>国服卡名 + 实战效果 + 配色，对应出卡 I/II/III 与小奥秘。</summary>
+    private static (string Name, string Effect, string Tone) CardInfo(CardType card) => card switch
     {
-        CardType.Balance => "平衡",
-        CardType.Bole => "宝瓶",
-        CardType.Arrow => "箭",
-        CardType.Spear => "枪",
-        CardType.Ewer => "水瓶",
-        CardType.Spire => "塔",
-        CardType.Lord => "领主",
-        CardType.Lady => "贵妇",
-        _ => string.Empty,
+        CardType.Balance => ("太阳神", "近+6%", "red"),
+        CardType.Spear => ("战争神", "远+6%", "blue"),
+        CardType.Arrow => ("放浪神", "增疗+10%", "green"),
+        CardType.Ewer => ("河流神", "HOT", "green"),
+        CardType.Spire => ("建筑神", "单盾", "amber"),
+        CardType.Bole => ("世界树", "减伤-10%", "amber"),
+        CardType.Lord => ("王冠领主", "群伤", "orange"),
+        CardType.Lady => ("王冠贵妇", "群奶", "green"),
+        _ => (string.Empty, string.Empty, string.Empty),
     };
 }

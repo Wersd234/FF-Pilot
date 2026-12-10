@@ -35,6 +35,9 @@ public sealed class GaugeDto
 {
     public string Job { get; set; } = string.Empty;
 
+    /// <summary>附注，如占星的"星极牌组 / 灵极牌组"。</summary>
+    public string Note { get; set; } = string.Empty;
+
     public List<GaugePartDto> Parts { get; set; } = new();
 }
 
@@ -57,6 +60,12 @@ public sealed class GaugePartDto
 
     /// <summary>text 类型是否处于"已激活"状态（用于高亮，如均衡 ACTIVE）。</summary>
     public bool Active { get; set; }
+
+    /// <summary>card 类型的效果短标签，如"近+6%"。</summary>
+    public string Effect { get; set; } = string.Empty;
+
+    /// <summary>card 类型的配色键：red / blue / green / amber / orange。</summary>
+    public string Tone { get; set; } = string.Empty;
 }
 
 /// <summary>目标/焦点的战斗信息：血量、咏唱、以及"我自己挂上去的"状态（DOT 等）。</summary>
