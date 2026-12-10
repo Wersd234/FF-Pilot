@@ -35,7 +35,7 @@ public sealed class Plugin : IDalamudPlugin
         this.configuration.Initialize(pluginInterface);
 
         var self = new SelfCollector(objectTable, targetManager, playerState, condition);
-        var party = new PartyCollector(partyList, log);
+        var party = new PartyCollector(partyList, objectTable, log);
         var grid = new GridCollector(log);
 
         var executor = new GameActionExecutor(

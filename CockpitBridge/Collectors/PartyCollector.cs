@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using CockpitBridge.Dto;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.ClientState.Party;
+using Dalamud.Game.ClientState.Statuses;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 
@@ -18,11 +19,13 @@ public sealed class PartyCollector
     private const int MaxStatuses = 12;
 
     private readonly IPartyList partyList;
+    private readonly IObjectTable objectTable;
     private readonly IPluginLog log;
 
-    public PartyCollector(IPartyList partyList, IPluginLog log)
+    public PartyCollector(IPartyList partyList, IObjectTable objectTable, IPluginLog log)
     {
         this.partyList = partyList;
+        this.objectTable = objectTable;
         this.log = log;
     }
 
@@ -34,7 +37,7 @@ public sealed class PartyCollector
         if (count <= 0)
         {
             // 单人 / 未组队：仍然给前端一行，避免左舱空白
-            output.Add(new PartyMemberDto
+            var solo = new PartyMemberDto
             {
                 Index = 0,
                 EntityId = player.EntityId,
@@ -48,7 +51,23 @@ public sealed class PartyCollector
                 MaxMp = player.MaxMp,
                 IsDead = player.IsDead,
                 InParty = false,
-            });
+            };
+
+            // 单人时状态必须从 LocalPlayer 取，否则 Buff 永远是空的
+            var local = this.objectTable.LocalPlayer;
+            if (local is not null)
+            {
+                try
+                {
+                    this.CollectStatuses(local.StatusList, solo);
+                }
+                catch (Exception ex)
+                {
+                    this.log.Debug($"[MS-HUD] 自身状态读取失败: {ex.Message}");
+                }
+            }
+
+            output.Add(solo);
             return;
         }
 
@@ -79,16 +98,15 @@ public sealed class PartyCollector
                 ShieldPct = ReadShield(member.GameObject),
             };
 
-            this.CollectStatuses(member, dto);
+            this.CollectStatuses(member.Statuses, dto);
             output.Add(dto);
         }
     }
 
-    private void CollectStatuses(IPartyMember member, PartyMemberDto dto)
+    private void CollectStatuses(StatusList statuses, PartyMemberDto dto)
     {
         try
         {
-            var statuses = member.Statuses;
             int n = statuses.Length;
             for (int s = 0; s < n && dto.Statuses.Count < MaxStatuses; s++)
             {
