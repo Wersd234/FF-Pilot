@@ -455,7 +455,16 @@ public sealed class MainForm : Form
             };
             this.Controls.Add(this.web);
 
-            await this.web.EnsureCoreWebView2Async(null);
+            // 用户数据放 %APPDATA%，别在 exe 旁边生成 EBWebView（发布目录会被污染，
+            // 放在 Program Files 里还会因为没权限起不来）。
+            var userDataFolder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "CockpitShell",
+                "WebView2");
+            Directory.CreateDirectory(userDataFolder);
+
+            var environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
+            await this.web.EnsureCoreWebView2Async(environment);
 
             var settings = this.web.CoreWebView2.Settings;
             settings.AreDefaultContextMenusEnabled = false;

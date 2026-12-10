@@ -33,13 +33,13 @@ pwsh -File tools\pack.ps1 -SkipPlugin
 
 1. 把 `CockpitShell.exe` 拷到任意目录
 2. 双击运行；首次会写到 `%APPDATA%\CockpitShell\settings.json`
+3. WebView2 的用户数据固定在 `%APPDATA%\CockpitShell\WebView2`，**不会**在 exe 旁边生成 `EBWebView`，所以发布目录可以只放一个文件
 3. 设置项：
    - `ScreenDevice`：目标显示器（`\\.\DISPLAY2` 之类），空则自动挑非主屏
    - `GuardCursor`：光标锁（默认开）
    - `Port`：桥接端口，0 表示自动探测
 
 ## 3. 端口约定
-
 - 插件在 **37990–37999** 内挑一个空闲端口，配置文件里存 `Port`
 - 外壳启动时探测 `--port=` 参数 → 配置里的端口 → 扫描整个区间
 - **每个导航前都会重新探测**，导航失败会自动重新扫描并重试一次
