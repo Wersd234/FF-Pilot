@@ -439,6 +439,7 @@
       <span class="spacer"></span>
       <button id="btn-edit">编辑绑定</button>
       <button id="btn-multi">框选</button>
+      <button id="btn-ground">地面: 准星</button>
       <button id="btn-rowtgt">行指向: OFF</button>
     </div>
     <div id="grid-wrap"><div id="grid"></div></div>
@@ -708,6 +709,7 @@ function renderGrid(g) {
   const bound = g.cells.filter(c => c.bound).length;
   gridInfoEl.textContent = `${g.rows}×${g.cols} · 已绑 ${bound} · 行指向 ${g.rowTargeting ? 'ON' : 'OFF'}`;
   setRowTargetingUI(!!g.rowTargeting);   // 每帧以服务端状态为准，按钮不会"按了没反应"
+  setGroundModeUI(g.groundMode || 'native');
   updateRowLabels();
 
   for (const c of g.cells) {
@@ -876,6 +878,23 @@ $('btn-edit').onclick = (e) => {
   e.target.classList.toggle('on', editMode);
   e.target.textContent = editMode ? '退出编辑' : '编辑绑定';
 };
+let lastGroundMode = null;
+function setGroundModeUI(mode) {
+  mode = mode === 'auto' ? 'auto' : 'native';
+  if (lastGroundMode === mode) return;
+  lastGroundMode = mode;
+  const b = $('btn-ground');
+  if (!b) return;
+  b.textContent = `地面: ${mode === 'auto' ? '落点' : '准星'}`;
+  b.classList.toggle('on', mode === 'auto');
+}
+
+$('btn-ground').onclick = () => {
+  const next = lastGroundMode === 'auto' ? 'native' : 'auto';
+  setGroundModeUI(next);
+  send({ type: 'set_ground_mode', text: next });
+};
+
 $('btn-rowtgt').onclick = () => {
   const next = !(lastRowTgt === true);
   setRowTargetingUI(next);                     // 先乐观切换，服务端状态每帧也会覆盖回来

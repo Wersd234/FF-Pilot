@@ -49,6 +49,7 @@ public sealed unsafe class GridCollector
         grid.Rows = Math.Max(1, config.GridRows);
         grid.Cols = Math.Max(1, config.GridCols);
         grid.RowTargeting = config.RowTargeting;
+        grid.GroundMode = config.GroundMode;
         grid.Cells.Clear();
 
         var module = RaptureHotbarModule.Instance();

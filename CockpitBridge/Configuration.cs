@@ -45,6 +45,13 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>全局火控按钮数量（4×4 = 16）。</summary>
     public int GlobalCount { get; set; } = 16;
 
+    /// <summary>
+    /// 地面目标技能的放置方式：
+    /// native = 弹准星，鼠标左键点地面落地（游戏原生手感，默认）
+    /// auto   = 直接落在目标/自己脚下，不弹准星
+    /// </summary>
+    public string GroundMode { get; set; } = "native";
+
     [JsonIgnore]
     private IDalamudPluginInterface? pluginInterface;
 

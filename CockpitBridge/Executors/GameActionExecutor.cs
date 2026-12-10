@@ -149,6 +149,14 @@ public sealed class GameActionExecutor
                 this.configuration.Save();
                 return Ack(command, true, null);
 
+            case "set_ground_mode":
+            {
+                var mode = string.Equals(command.Text, "auto", StringComparison.OrdinalIgnoreCase) ? "auto" : "native";
+                this.configuration.GroundMode = mode;
+                this.configuration.Save();
+                return Ack(command, true, mode);
+            }
+
             case "set_cooldown_enabled":
                 this.configuration.EnableCooldown = command.Enabled;
                 this.configuration.Save();
@@ -317,7 +325,8 @@ public sealed class GameActionExecutor
         var rawId = slot->CommandId;
         var adjustedId = slot->ApparentActionId != 0 ? slot->ApparentActionId : rawId;
 
-        if (slot->CommandType == RaptureHotbarModule.HotbarSlotType.Action && adjustedId != 0)
+        if (slot->CommandType == RaptureHotbarModule.HotbarSlotType.Action && adjustedId != 0
+            && string.Equals(this.configuration.GroundMode, "auto", StringComparison.OrdinalIgnoreCase))
         {
             this.actionSheet ??= this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>();
             var row = this.actionSheet is null ? default : this.actionSheet.GetRow(adjustedId);

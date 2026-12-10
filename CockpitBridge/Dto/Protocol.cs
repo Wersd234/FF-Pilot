@@ -137,6 +137,9 @@ public sealed class GridDto
 
     public bool RowTargeting { get; set; }
 
+    /// <summary>地面技能放置方式：native（准星）/ auto（直接落点）。</summary>
+    public string GroundMode { get; set; } = "native";
+
     public List<GridCellDto> Cells { get; set; } = new();
 }
 
