@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using CockpitBridge.Dto;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -105,6 +106,9 @@ public sealed class GameActionExecutor
             case "clear_target":
                 this.targetManager.Target = null;
                 return Ack(command, true, null);
+
+            case "target_nearest_enemy":
+                return this.TargetNearestEnemy(command);
 
             case "target_focus":
             {
@@ -423,7 +427,81 @@ public sealed class GameActionExecutor
     }
 
     /// <summary>
-    /// 占星出卡：把卡当作 Action 直接对当前目标施放。
+    /// 智能 TAB：
+    /// - 当前没选中敌人（空目标或队友）→ 锁最近的敌人
+    /// - 已经选中敌人 → 按距离顺序切下一只，最后一只绕回第一只
+    /// 只认 Combatant / BNpcPart，且要求可选中、存活、50 米内。
+    /// </summary>
+    private AckDto TargetNearestEnemy(CommandDto command)
+    {
+        var player = this.objectTable.LocalPlayer;
+        if (player is null)
+        {
+            return Ack(command, false, "not_in_game");
+        }
+
+        var playerPosition = player.Position;
+        const float MaxRangeSq = 50f * 50f;
+
+        var enemies = new List<(IGameObject Obj, float DistanceSq)>();
+        for (var i = 0; i < this.objectTable.Length; i++)
+        {
+            try
+            {
+                if (this.objectTable[i] is not IBattleNpc npc)
+                {
+                    continue;
+                }
+
+                if (!npc.IsValid() || !npc.IsTargetable || npc.IsDead || npc.CurrentHp == 0)
+                {
+                    continue;
+                }
+
+                if (npc.BattleNpcKind is not (BattleNpcSubKind.Combatant or BattleNpcSubKind.BNpcPart))
+                {
+                    continue;
+                }
+
+                if (npc.EntityId == player.EntityId)
+                {
+                    continue;
+                }
+
+                var distance = System.Numerics.Vector3.DistanceSquared(npc.Position, playerPosition);
+                if (distance > MaxRangeSq)
+                {
+                    continue;
+                }
+
+                enemies.Add((npc, distance));
+            }
+            catch
+            {
+                // 单个对象读取失败直接跳过
+            }
+        }
+
+        if (enemies.Count == 0)
+        {
+            return Ack(command, false, "no_enemy");
+        }
+
+        enemies.Sort((a, b) => a.DistanceSq.CompareTo(b.DistanceSq));
+
+        var current = this.targetManager.Target;
+        var currentIndex = -1;
+        if (current is not null)
+        {
+            currentIndex = enemies.FindIndex(e => e.Obj.GameObjectId == current.GameObjectId);
+        }
+
+        var nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % enemies.Count;
+        var next = enemies[nextIndex].Obj;
+        this.targetManager.Target = next;
+
+        return Ack(command, true, $"target:{next.Name.TextValue}#{nextIndex + 1}/{enemies.Count}");
+    }
     /// 目标必须是可选中的队员；actionId 由后端在卡面解析时一并给出。
     /// </summary>
     private unsafe AckDto PlayCard(CommandDto command)

@@ -245,6 +245,12 @@
   .radar-tot b { color:#ffb648; font-weight:400; }
 
   .radar-sub { display:flex; align-items:center; gap:10px; margin-top:5px; }
+  #r-target-block { cursor:pointer; }
+  #r-target-block:active { transform:scale(.995); }
+  .tapbadge {
+    margin-left:auto; font-size:9px; letter-spacing:.06em; color:var(--cy);
+    border:1px solid rgba(53,240,224,.35); padding:0 5px; line-height:14px; flex:none;
+  }
 
   .reactor-extra { display:flex; flex-direction:column; gap:4px; border-top:1px solid #17262c; padding-top:6px; }
 
@@ -465,6 +471,7 @@
         <div class="radar-bar"><i id="r-thp" style="width:0%"></i></div>
         <div class="radar-sub">
           <span class="radar-tot" id="r-ttot"></span>
+          <span class="tapbadge">TAP: 最近敌人</span>
         </div>
 
         <div class="cast hidden" id="r-tcast">
@@ -1365,7 +1372,12 @@ function toggleCellSelection(row, col) {
 }
 
 $('btn-multi').onclick = () => setMultiMode(!multiMode);
-$('sel-clear').onclick = () => { selectedCells.clear(); refreshSelectionUI(); };
+
+// 点 TARGET 卡片 = 智能 TAB：没选敌人就锁最近，已选敌人就切下一只
+$('r-target-block').onclick = () => {
+  sfxTap();
+  send({ type: 'target_nearest_enemy' });
+};$('sel-clear').onclick = () => { selectedCells.clear(); refreshSelectionUI(); };
 $('sel-exit').onclick = () => setMultiMode(false);
 $('sel-apply').onclick = () => {
   if (selectedCells.size === 0) return;
