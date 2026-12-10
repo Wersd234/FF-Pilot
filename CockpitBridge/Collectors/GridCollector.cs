@@ -13,14 +13,36 @@ namespace CockpitBridge.Collectors;
 /// </summary>
 public sealed unsafe class GridCollector
 {
+    private readonly IDataManager dataManager;
     private readonly IPluginLog log;
+    private Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Action>? actionSheet;
 
-    public GridCollector(IPluginLog log)
+    public GridCollector(IDataManager dataManager, IPluginLog log)
     {
+        this.dataManager = dataManager;
         this.log = log;
     }
 
-    public void Collect(Configuration config, List<PartyMemberDto> party, GridDto grid)
+    private Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Action>? GetActionSheet()
+    {
+        if (this.actionSheet is not null)
+        {
+            return this.actionSheet;
+        }
+
+        try
+        {
+            this.actionSheet = this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>();
+        }
+        catch (Exception ex)
+        {
+            this.log.Debug($"[MS-HUD] Action 表加载失败: {ex.Message}");
+        }
+
+        return this.actionSheet;
+    }
+
+    public void Collect(Configuration config, List<PartyMemberDto> party, PlayerDto player, GridDto grid)
     {
         grid.Rows = Math.Max(1, config.GridRows);
         grid.Cols = Math.Max(1, config.GridCols);
@@ -60,7 +82,7 @@ public sealed unsafe class GridCollector
                     continue;
                 }
 
-                this.FillSlot(module, binding, cell, cooldowns);
+                this.FillSlot(module, binding, cell, cooldowns, player);
                 grid.Cells.Add(cell);
             }
         }
@@ -121,7 +143,8 @@ public sealed unsafe class GridCollector
         RaptureHotbarModule* module,
         CellBinding binding,
         GridCellDto cell,
-        Dictionary<uint, (double Total, double Remaining)>? cooldowns)
+        Dictionary<uint, (double Total, double Remaining)>? cooldowns,
+        PlayerDto player)
     {
         try
         {
@@ -155,6 +178,30 @@ public sealed unsafe class GridCollector
             cell.IsProc = false;
             cell.Charges = 1;
             cell.MaxCharges = 1;
+
+            // 用 Action 表的字段判断「缺蓝」与「最大充能」，不调用任何成员函数
+            if (cell.ActionId != 0)
+            {
+                try
+                {
+                    var row = this.GetActionSheet()?.GetRow(cell.ActionId);
+                    if (row is { } action)
+                    {
+                        cell.MaxCharges = Math.Max(1, (int)action.MaxCharges);
+
+                        // PrimaryCostType == 1 视为 MP（其余类型如 GP/CP 不参与灰化）
+                        if (action.PrimaryCostType == 1 && action.PrimaryCostValue > 0
+                            && action.PrimaryCostValue > player.CurrentMp)
+                        {
+                            cell.IsUsable = false;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    this.log.Debug($"[MS-HUD] Action 表查询失败 ({cell.ActionId}): {ex.Message}");
+                }
+            }
         }
         catch (Exception ex)
         {

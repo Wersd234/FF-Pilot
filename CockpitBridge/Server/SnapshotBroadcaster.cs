@@ -90,7 +90,7 @@ public sealed class SnapshotBroadcaster
 
             this.self.Collect(this.player);
             this.party.Collect(this.player, this.partyBuffer);
-            this.gridCollector.Collect(this.config, this.partyBuffer, this.gridBuffer);
+            this.gridCollector.Collect(this.config, this.partyBuffer, this.player, this.gridBuffer);
 
             var snapshot = new SnapshotDto
             {

@@ -27,8 +27,11 @@ public sealed class GameActionExecutor
     private readonly IObjectTable objectTable;
     private readonly ITargetManager targetManager;
     private readonly IPartyList partyList;
+    private readonly IDataManager dataManager;
     private readonly Configuration configuration;
     private readonly IPluginLog log;
+
+    private Lumina.Excel.ExcelSheet<Lumina.Excel.Sheets.Action>? actionSheet;
 
     private readonly Dictionary<string, long> lastRunAt = new();
     private readonly object debounceGate = new();
@@ -38,6 +41,7 @@ public sealed class GameActionExecutor
         IObjectTable objectTable,
         ITargetManager targetManager,
         IPartyList partyList,
+        IDataManager dataManager,
         Configuration configuration,
         IPluginLog log)
     {
@@ -45,6 +49,7 @@ public sealed class GameActionExecutor
         this.objectTable = objectTable;
         this.targetManager = targetManager;
         this.partyList = partyList;
+        this.dataManager = dataManager;
         this.configuration = configuration;
         this.log = log;
     }
@@ -132,6 +137,9 @@ public sealed class GameActionExecutor
             case "probe_cd":
                 return this.ProbeCooldown(command);
 
+            case "probe_action":
+                return this.ProbeAction(command);
+
             default:
                 return Ack(command, false, "bad_params");
         }
@@ -141,6 +149,29 @@ public sealed class GameActionExecutor
     /// 冷却探针：灰度验证 ActionManager.Cooldowns 的字段读取路径是否安全。
     /// 返回值塞进 ack.reason，形如 "cd:total/remaining/entries"。
     /// </summary>
+    /// <summary>探针：查 Action 表的 costType / costValue / maxCharges / recast，用于确认"缺蓝灰化"用的字段是否正确。</summary>
+    private AckDto ProbeAction(CommandDto command)
+    {
+        try
+        {
+            this.actionSheet ??= this.dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>();
+            var row = this.actionSheet?.GetRow(command.ActionId);
+            if (row is { } action)
+            {
+                return Ack(command, true,
+                    $"action:type={action.PrimaryCostType},cost={action.PrimaryCostValue}," +
+                    $"maxCharges={action.MaxCharges},recast={action.Recast100ms / 10.0:F1}s," +
+                    $"name={(action.Name.ToString().Length > 0 ? action.Name.ToString() : "?")}");
+            }
+
+            return Ack(command, false, "not_found");
+        }
+        catch (Exception ex)
+        {
+            return Ack(command, false, $"probe_failed:{ex.GetType().Name}");
+        }
+    }
+
     private AckDto ProbeCooldown(CommandDto command)
     {
         try

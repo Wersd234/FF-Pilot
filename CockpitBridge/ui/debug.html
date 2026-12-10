@@ -254,86 +254,13 @@
     <div id="grid-wrap"><div id="grid"></div></div>
   </section>
 
-  <!-- 右舱：遥测（三页签） -->
+  <!-- 右舱：预留（内容待定） -->
   <section class="panel">
-    <div class="panel-head">
-      <span>Telemetry</span>
-      <div class="tabs" id="tabs">
-        <button class="tab on" data-tab="combat">COMBAT</button>
-        <button class="tab" data-tab="gear">GEAR</button>
-        <button class="tab" data-tab="system">SYSTEM</button>
-      </div>
-    </div>
-
-    <div class="panel-body tele" id="view-combat">
-      <div class="tele-block">
-        <div class="tele-label">自身</div>
-        <div class="tele-row">
-          <span class="job" id="t-job">—</span>
-          <span class="tele-name" id="t-name">—</span>
-        </div>
-        <div class="tele-bar hp"><i id="t-hpbar" style="width:0%"></i><span id="t-hptext">0 / 0</span></div>
-        <div class="tele-bar mp"><i id="t-mpbar" style="width:0%"></i><span id="t-mptext">0 / 0</span></div>
-      </div>
-
-      <div class="tele-block">
-        <div class="tele-label">当前目标</div>
-        <div class="tele-target" id="t-tname">—</div>
-        <div class="tele-bar en"><i id="t-thpbar" style="width:0%"></i><span id="t-thptext">—</span></div>
-      </div>
-
-      <div class="tele-block">
-        <div class="tele-label">操作</div>
-        <div class="tele-hint">
-          <div><b>左舱行</b> → 选中该队友</div>
-          <div><b>右舱格</b> → 触发绑定的热键</div>
-          <div><b>编辑绑定</b> → 点格子选热键栏</div>
-          <div><b>光标锁定</b> → 关掉后鼠标可进本屏</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="panel-body tele hidden" id="view-gear">
-      <div class="tele-block">
-        <div class="tele-label">换装套装</div>
-        <div class="tele-hint">
-          <div>把游戏里的换装套装拖到任意热键栏，</div>
-          <div>再在右舱「编辑绑定」里绑到格子上即可触发。</div>
-          <div style="margin-top:8px;color:#6d868c">之所以不单独做列表：<br>走热键栏槽位能自动带上职业、装备与图标。</div>
-        </div>
-      </div>
-      <div class="tele-block">
-        <div class="tele-label">常用宏</div>
-        <div class="tele-hint">
-          <div>同理：宏拖到热键栏 → 绑定格子。</div>
-          <div style="color:#6d868c">宏文本不会在副屏渲染，只会显示宏图标。</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="panel-body tele hidden" id="view-system">
-      <div class="tele-block">
-        <div class="tele-label">链路</div>
-        <div class="tele-hint">
-          <div>端口&nbsp;&nbsp;<b id="s-port">—</b></div>
-          <div>状态&nbsp;&nbsp;<b id="s-state">—</b></div>
-          <div>协议&nbsp;&nbsp;<b>v1 · apiLevel 15</b></div>
-        </div>
-      </div>
-      <div class="tele-block">
-        <div class="tele-label">显示</div>
-        <div class="tele-hint">
-          <div>光标锁定&nbsp;&nbsp;<b id="s-guard">—</b></div>
-          <div>音效&nbsp;&nbsp;<b id="s-mute">—</b></div>
-          <div style="color:#6d868c">两者都在顶栏切换。</div>
-        </div>
-      </div>
-      <div class="tele-block">
-        <div class="tele-label">外壳</div>
-        <div class="tele-hint">
-          <div>托盘图标 → 重新加载 / 重新定位 / 退出</div>
-          <div style="color:#6d868c">窗口不可激活，键盘快捷键无效，只能用托盘。</div>
-        </div>
+    <div class="panel-head">Telemetry <span class="muted">预留</span></div>
+    <div class="panel-body" style="display:flex;align-items:center;justify-content:center">
+      <div style="text-align:center;color:#2c4046;font-size:12px;line-height:2">
+        <div style="letter-spacing:.3em">RESERVED</div>
+        <div>内容待定</div>
       </div>
     </div>
   </section>
@@ -402,24 +329,6 @@ function renderHeader(s) {
   $('h-mp').textContent = `${p.currentMp}/${p.maxMp}`;
   $('h-tgt').textContent = p.targetEntityId || '—';
   $('h-focus').textContent = p.focusEntityId || '—';
-
-  // 中舱：自身 + 目标
-  $('t-job').textContent = p.jobAbbr || '—';
-  $('t-job').className = `job ${p.role || 'UNKNOWN'}`;
-  $('t-name').textContent = p.name || '—';
-  $('t-hpbar').style.width = pct(p.currentHp, p.maxHp) + '%';
-  $('t-hptext').textContent = `${p.currentHp} / ${p.maxHp}`;
-  $('t-mpbar').style.width = pct(p.currentMp, p.maxMp) + '%';
-  $('t-mptext').textContent = p.maxMp > 0 ? `${p.currentMp} / ${p.maxMp}` : '无 MP';
-
-  const hasTarget = p.targetEntityId && p.targetEntityId !== 0;
-  $('t-tname').textContent = hasTarget ? (p.targetName || `#${p.targetEntityId}`) : '— 无目标 —';
-  $('t-thpbar').style.width = hasTarget ? pct(p.targetHp, p.targetMaxHp) + '%' : '0%';
-  $('t-thptext').textContent = hasTarget && p.targetMaxHp > 0
-    ? `${p.targetHp} / ${p.targetMaxHp} (${Math.round(pct(p.targetHp, p.targetMaxHp))}%)`
-    : '—';
-
-  if (activeTab === 'system') refreshSystem();
 }
 
 /* ---------------- party ---------------- */
@@ -697,29 +606,6 @@ if (hostBridge) {
   document.addEventListener('pointerdown', () => hostMsg('touch_start'), true);
   document.addEventListener('pointerup', () => hostMsg('touch_end'), true);
   document.addEventListener('pointercancel', () => hostMsg('touch_end'), true);
-}
-
-/* ---------------- 模式页签 ---------------- */
-const tabsEl = $('tabs');
-const tabViews = { combat: $('view-combat'), gear: $('view-gear'), system: $('view-system') };
-let activeTab = 'combat';
-
-tabsEl.querySelectorAll('.tab').forEach(btn => {
-  btn.onclick = () => {
-    activeTab = btn.dataset.tab;
-    tabsEl.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b === btn));
-    for (const k in tabViews) tabViews[k].classList.toggle('hidden', k !== activeTab);
-    if (activeTab === 'system') refreshSystem();
-  };
-});
-
-function refreshSystem() {
-  $('s-port').textContent = location.port || '—';
-  $('s-state').textContent = (ws && ws.readyState === 1) ? 'online' : 'offline';
-  $('s-guard').textContent = hostBridge
-    ? (guardOn ? 'ON（鼠标进不来）' : 'OFF（可用在副屏）')
-    : '不适用（浏览器里运行）';
-  $('s-mute').textContent = muted ? 'OFF' : 'ON';
 }
 
 connect();
