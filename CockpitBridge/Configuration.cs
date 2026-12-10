@@ -12,7 +12,7 @@ namespace CockpitBridge;
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
 
     /// <summary>监听端口。被占用时 LocalBridgeServer 会顺延并写回实际端口。</summary>
     public int Port { get; set; } = 37990;
@@ -25,10 +25,16 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>推送频率，毫秒。20Hz = 50。</summary>
     public int PushIntervalMs { get; set; } = 50;
 
+    /// <summary>
+    /// 是否读取冷却（ActionManager.Cooldowns 字段级读取）。
+    /// 默认关闭：该路径尚未在真机验证过，先用 probe_cd 探针确认安全再打开。
+    /// </summary>
+    public bool EnableCooldown { get; set; }
+
     /// <summary>网格尺寸。协议里也会广播，前端不硬编码。</summary>
     public int GridRows { get; set; } = 8;
 
-    public int GridCols { get; set; } = 5;
+    public int GridCols { get; set; } = 6;
 
     /// <summary>键为 "row,col"，值为绑定的热键栏坐标。M1 只持久化，不消费。</summary>
     public Dictionary<string, CellBinding> Bindings { get; set; } = new();
@@ -36,7 +42,18 @@ public sealed class Configuration : IPluginConfiguration
     [JsonIgnore]
     private IDalamudPluginInterface? pluginInterface;
 
-    public void Initialize(IDalamudPluginInterface pi) => this.pluginInterface = pi;
+    public void Initialize(IDalamudPluginInterface pi)
+    {
+        this.pluginInterface = pi;
+
+        // v1 → v2：网格从 8×5 扩到 8×6，老配置需要跟着迁移
+        if (this.Version < 2)
+        {
+            this.GridCols = Math.Max(this.GridCols, 6);
+            this.Version = 2;
+            this.Save();
+        }
+    }
 
     public void Save() => this.pluginInterface?.SavePluginConfig(this);
 

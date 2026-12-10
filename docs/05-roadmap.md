@@ -23,7 +23,7 @@
 ## M1 · 通信骨架与队友数据
 
 > **状态（2026-12-10）**：代码已交付，`dotnet build` 0 警告 0 错误，并**通过实机验收**。
-> 实测：`hello`（apiLevel 15 / grid 8×5）、20Hz `state_snapshot`、`target_member`、连点 ×10、`clear_target`、`/ui/debug.html` 200 全部通过。
+> 实测：`hello`（apiLevel 15 / grid 8×6）、20Hz `state_snapshot`、`target_member`、连点 ×10、`clear_target`、`/ui/debug.html` 200 全部通过。
 > 已实现：工程/清单、配置持久化、`LocalBridgeServer`（手写 HTTP/WS，仅 127.0.0.1）、`PartyCollector`（含护盾）、`SelfCollector`、`GameActionExecutor`、20Hz 推送 + 变化检测 + 500ms 心跳、`ui/debug.html`。
 > 待办：多人队伍/进本数据、断线降级、浏览器实测；指令去抖尚未实现（文档已定义，随 M2 的 `trigger_cell` 一起做）。
 > 未包含（按计划推迟）：网格绑定解析（M2）、图标服务（M2）、LB 数值（M2）。
@@ -54,13 +54,13 @@
 
 ---
 
-## M2 · 8×5 绑定网格与图标服务
+## M2 · 8×6 绑定网格与图标服务
 
-**目标**：右上舱变成 8 行 × 5 列的可绑定网格，每格显示绑定槽位的真实图标 / CD / 充能 / Proc。
+**目标**：右上舱变成 8 行 × 6 列的可绑定网格，每格显示绑定槽位的真实图标 / CD / 充能 / Proc。
 
 | 任务 | 产出 |
 | :--- | :--- |
-| 2.1 `GridCollector`（`unsafe`） | 解析 40 条 `(row,col) → (hotbarId, slotIndex)` 绑定，产出槽位快照 |
+| 2.1 `GridCollector`（`unsafe`） | 解析 48 条 `(row,col) → (hotbarId, slotIndex)` 绑定，产出槽位快照 |
 | 2.2 绑定持久化 | `Configuration.GridBindings` + `RowTargeting`，重启不丢 |
 | 2.3 图标 ID 解析 | 直接用 `HotbarSlot.IconId`（Action/Macro/Item/GearSet 全覆盖） |
 | 2.4 冷却与充能 | ⚠ **已回退**：`HotbarSlot` 成员函数会崩客户端（见 [07 §2.6](07-m0-findings.md)），改为后续用 `ActionManager.GetRecastGroupDetail` |
@@ -68,11 +68,11 @@
 | 2.6 `IconExporter` | `GET /api/icon/{id}.png` + 磁盘缓存 + ETag |
 | 2.7 `trigger_cell` / `set_binding` | 服务端解析绑定并执行；配置页可改绑定 |
 | 2.8 绑定编辑器 UI | `SETTINGS` 页点格子 → 10×12 选择器 |
-| 2.9 调试页扩展 | 渲染 8×5 网格，验证绑定解析与 CD |
+| 2.9 调试页扩展 | 渲染 8×6 网格，验证绑定解析与 CD |
 
 **验收标准**
 
-- [ ] 40 格全部能独立绑定，任一格绑到「热键栏 3 第 7 格」后显示的就是该格的图标（空槽显示虚线框）；
+- [ ] 48 格全部能独立绑定，任一格绑到「热键栏 3 第 7 格」后显示的就是该格的图标（空槽显示虚线框）；
 - [ ] 在游戏里切换职业（换装套装）→ 3 帧内（≤ 150ms）全部格子图标刷新；
 - [ ] 释放技能后 CD 扇形遮罩与倒计时与游戏内数值**差值 ≤ 0.1s**；
 - [ ] 充能技能显示层数并正确递减；连击第二段时该格图标切换；

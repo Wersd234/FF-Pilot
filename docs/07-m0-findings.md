@@ -120,7 +120,7 @@
 
 | 测试 | 结果 |
 | :--- | :--- |
-| WebSocket 握手 + `hello` | ✅ `apiLevel=15, inGame=true, grid=8×5, rowTargeting=false` |
+| WebSocket 握手 + `hello` | ✅ `apiLevel=15, inGame=true, grid=8×6, rowTargeting=false` |
 | `state_snapshot` 20Hz | ✅ 玩家名/等级/HP/职业全部正确 |
 | `target_member` | ✅ `ack ok=true`，随后快照 `targetEntityId` 同步变化 |
 | 连点同一目标 10 次 | ✅ 10 次全部 `ok`，无丢帧、无异常 |
@@ -229,7 +229,7 @@ cell.ActionId = slot->ApparentActionId != 0 ? slot->ApparentActionId : slot->Com
 | :-- | :--- | :--- | :--- |
 | Q1 | 副屏的 DPI 缩放是多少？ | 决定 `SetCursorPos` 与坐标换算是否需要额外处理 | 显示设置 → 副屏「缩放」；或跑一次 `GetDpiForMonitor` |
 | Q2 | 副屏触控时，鼠标指针是否真的会移动？ | 若驱动把触点当笔而非鼠标，光标锚定可省一半工作 | 打开「鼠标设置」看光标，点一次副屏，观察是否跳过去 |
-| Q3 | ~~热键栏打算镜像哪几条~~ → **已定：不按热键栏镜像，改为 8×5 = 40 格自由绑定**（每格绑「热键栏 N 第 M 格」，行对齐队友） | 已确定 | 已决 |
+| Q3 | ~~热键栏打算镜像哪几条~~ → **已定：不按热键栏镜像，改为 8×6 = 48 格自由绑定**（每格绑「热键栏 N 第 M 格」，行对齐队友） | 已确定 | 已决 |
 | Q4 | 游戏用全屏独占还是无边框窗口？ | 独占全屏下副屏点击可能引起 DWM 模式切换 | 系统设置 → 画面设置 |
 | Q5 | 是否使用右键调视角？ | 直接决定 `ClipCursor` 失效场景是否会命中 | 自己操作习惯 |
 

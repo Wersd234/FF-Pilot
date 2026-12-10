@@ -110,7 +110,7 @@ Host: 127.0.0.1:37990
   ],
   "grid": {
     "rows": 8,
-    "cols": 5,
+    "cols": 6,
     "rowTargeting": false,
     "cells": [
       {
@@ -230,13 +230,13 @@ Host: 127.0.0.1:37990
 
 ```json
 { "v": 1, "type": "hello", "serverVersion": "0.1.0", "apiLevel": 15, "inGame": true,
-  "grid": { "rows": 8, "cols": 5, "bound": 18, "rowTargeting": false } }
+  "grid": { "rows": 8, "cols": 6, "bound": 18, "rowTargeting": false } }
 { "v": 1, "type": "version_mismatch", "serverVersion": 2, "clientVersion": 1 }
 { "v": 1, "type": "pong", "timestamp": 1765352520020 }
 ```
 
 - 连接建立后服务端**立即**发 `hello`，前端据此知道插件是否在游戏内、网格尺寸、已绑定多少格、`rowTargeting` 状态；
-- 前端按 `grid.rows × grid.cols` 建格子，**不硬编码 8×5**（虽然当前固定，但保留弹性）；
+- 前端按 `grid.rows × grid.cols` 建格子，**不硬编码 8×6**（虽然当前固定，但保留弹性）；
 - `inGame == false`（登录界面）时服务端不发 `state_snapshot`，前端展示 `WAITING FOR LOGIN`；
 - 前端每 10s 发 `ping`，服务端回 `pong`；连续 3 次无 `pong` 视为断线并主动重连（应对"TCP 半开"）。
 
@@ -259,7 +259,7 @@ Host: 127.0.0.1:37990
 | 类型 | 必填 | 校验规则 | 失败 reason |
 | :--- | :--- | :--- | :--- |
 | `target_member` | `entityId > 0` | 实体存在于 `IObjectTable` 且为队友或可选中对象 | `not_found` |
-| `trigger_cell` | `row ∈ [0,7]`、`col ∈ [0,4]` | 该格已绑定且槽位非空；`rowTargeting` 开启时该行必须有队友 | `unbound` / `not_found` / `target_missing` |
+| `trigger_cell` | `row ∈ [0,7]`、`col ∈ [0,5]` | 该格已绑定且槽位非空；`rowTargeting` 开启时该行必须有队友 | `unbound` / `not_found` / `target_missing` |
 | `trigger_hotbar_slot` | `hotbarId ∈ [0,9]`、`slotIndex ∈ [0,11]` | 槽位非空（低级接口，调试/进阶用） | `bad_params` / `not_found` |
 | `set_binding` | 同上 + 合法坐标 | 只能写已存在格子的绑定 | `bad_params` |
 | `clear_binding` | `row`/`col` | — | `bad_params` |

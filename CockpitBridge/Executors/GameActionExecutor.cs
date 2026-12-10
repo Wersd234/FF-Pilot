@@ -123,8 +123,38 @@ public sealed class GameActionExecutor
                 this.configuration.Save();
                 return Ack(command, true, null);
 
+            case "set_cooldown_enabled":
+                this.configuration.EnableCooldown = command.Enabled;
+                this.configuration.Save();
+                return Ack(command, true, null);
+
+            case "probe_cd":
+                return this.ProbeCooldown(command);
+
             default:
                 return Ack(command, false, "bad_params");
+        }
+    }
+
+    /// <summary>
+    /// 冷却探针：灰度验证 ActionManager.Cooldowns 的字段读取路径是否安全。
+    /// 返回值塞进 ack.reason，形如 "cd:total/remaining/entries"。
+    /// </summary>
+    private AckDto ProbeCooldown(CommandDto command)
+    {
+        try
+        {
+            var map = Collectors.GridCollector.BuildCooldownMap();
+            if (command.ActionId != 0 && map.TryGetValue(command.ActionId, out var hit))
+            {
+                return Ack(command, true, $"cd:{hit.Total:F2}/{hit.Remaining:F2}/{map.Count}");
+            }
+
+            return Ack(command, true, $"cd:none/{map.Count}");
+        }
+        catch (Exception ex)
+        {
+            return Ack(command, false, $"probe_failed:{ex.GetType().Name}");
         }
     }
 

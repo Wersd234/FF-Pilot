@@ -7,7 +7,7 @@
   :root {
     --bg:#05080a; --panel:#0b1114; --line:#1d2b31; --cy:#35f0e0; --gr:#43ff9b;
     --am:#ffb648; --rd:#ff3b47; --tx:#cfe3e6; --rows:8; --cols:5;
-    --w-left: 38%;
+    --w-left: 26%;
   }
   * { box-sizing: border-box; }
   html, body { height:100%; }
@@ -32,7 +32,7 @@
 
   /* ---------- two cabins ---------- */
   main {
-    display:grid; grid-template-columns: var(--w-left) 1fr;
+    display:grid; grid-template-columns: var(--w-left) auto 1fr;
     gap:8px; padding:8px; min-height:0;
   }
   .panel { border:1px solid var(--line); background:var(--panel); min-height:0; display:flex; flex-direction:column; }
@@ -59,13 +59,14 @@
   .muted { color:#6d868c; }
 
   /* ---------- weapon grid ---------- */
-  #grid-wrap { flex:1; min-height:0; padding:4px; }
+  #grid-wrap { flex:1; min-height:0; padding:4px; display:flex; }
   #grid {
-    height:100%;
+    --gap: 4px; --cell: 76px; --label: 104px;
+    margin: 0;                        /* 贴近左侧队伍列表 */
     display:grid;
-    grid-template-columns: 104px repeat(var(--cols), 1fr);
-    grid-template-rows: repeat(var(--rows), 1fr);
-    gap:3px;
+    gap: var(--gap);
+    grid-auto-rows: var(--cell);
+    grid-template-columns: var(--label) repeat(var(--cols), var(--cell));
   }
   .rowlabel {
     display:flex; align-items:center; gap:5px; padding:0 5px; overflow:hidden;
@@ -74,17 +75,25 @@
   .rowlabel .rn { color:#3f5a62; }
   .cell {
     position:relative; overflow:hidden; cursor:pointer;
-    border:1px solid var(--line); background:#0a1216;
+    border:1px solid #223a42; background:#0a1216;
+    display:flex; align-items:center; justify-content:center;
   }
-  .cell img {
+  .cell:hover { border-color:#3f8f9c; }
+  /* 正方形图标容器：格子本身是方的，图标铺满内部留 4px 内边距 */
+  .sq {
+    position:absolute; inset:4px;
+    overflow:hidden;
+  }
+  .sq img {
     position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
-    background:transparent; display:none;
+    display:none; border-radius:2px;
   }
-  .cell.has-icon img { display:block; }
+  .cell.has-icon .sq img { display:block; }
   .cdmask { position:absolute; inset:0; background:rgba(4,8,10,.74); display:none; }
   .cdtext {
     position:absolute; inset:0; display:none; align-items:center; justify-content:center;
-    font:700 20px/1 "Cascadia Mono",monospace; color:#fff; text-shadow:0 0 4px #000,0 0 9px #000;
+    font:700 clamp(14px, 2.4vh, 22px)/1 "Cascadia Mono",monospace; color:#fff;
+    text-shadow:0 0 4px #000,0 0 9px #000;
   }
   .bind { position:absolute; right:3px; bottom:1px; font-size:10px; color:#8fb3b9; text-shadow:0 0 3px #000; }
   .charges { position:absolute; right:3px; top:1px; font-size:11px; color:var(--am); text-shadow:0 0 3px #000; }
@@ -158,6 +167,17 @@
       <button id="btn-rowtgt">行指向: OFF</button>
     </div>
     <div id="grid-wrap"><div id="grid"></div></div>
+  </section>
+
+  <!-- 右舱：预留（M4 决定放什么） -->
+  <section class="panel">
+    <div class="panel-head">Telemetry <span class="muted">预留</span></div>
+    <div class="panel-body" style="display:flex;align-items:center;justify-content:center">
+      <div style="text-align:center;color:#2c4046;font-size:12px;line-height:2">
+        <div style="letter-spacing:.3em">RESERVED</div>
+        <div>中舱内容待定（极限技 / 目标 / 模式页签）</div>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -267,7 +287,7 @@ function buildGrid(rows, cols) {
       const el = document.createElement('div');
       el.className = 'cell unbound';
       el.dataset.row = r; el.dataset.col = c;
-      el.innerHTML = `<img alt="" /><div class="cdmask"></div><div class="cdtext"></div>
+      el.innerHTML = `<div class="sq"><img alt="" /><div class="cdmask"></div><div class="cdtext"></div></div>
                       <div class="bind"></div><div class="charges"></div><div class="kind"></div>`;
       el.onclick = () => onCellClick(r, c);
       gridEl.appendChild(el);
@@ -279,7 +299,20 @@ function buildGrid(rows, cols) {
   }
   builtRows = rows; builtCols = cols;
   updateRowLabels();
+  layoutGrid();
 }
+
+function layoutGrid() {
+  const wrap = $('grid-wrap');
+  if (!wrap || builtRows < 1 || builtCols < 1) return;
+  const gap = 4;
+  const headerH = document.querySelector('header').offsetHeight;
+  const availH = window.innerHeight - headerH - 16 - 32 - 10;   // 头部/内边距/面板标题/余量
+  // 8 行是高度硬上限：格子边长只由高度决定，这样才是正方形
+  const cell = Math.max(44, Math.floor((availH - gap * (builtRows - 1)) / builtRows));
+  gridEl.style.setProperty('--cell', cell + 'px');
+}
+window.addEventListener('resize', () => layoutGrid());
 
 function updateRowLabels() {
   gridEl.querySelectorAll('.rowlabel').forEach(el => {

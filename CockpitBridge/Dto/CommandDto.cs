@@ -22,6 +22,8 @@ public sealed class CommandDto
 
     public int SlotIndex { get; set; } = -1;
 
+    public uint ActionId { get; set; }
+
     public bool Enabled { get; set; }
 
     public static CommandDto? Parse(string json)
@@ -47,6 +49,7 @@ public sealed class CommandDto
             dto.Col = GetInt(root, "col", -1);
             dto.HotbarId = GetInt(root, "hotbarId", -1);
             dto.SlotIndex = GetInt(root, "slotIndex", -1);
+            dto.ActionId = (uint)GetInt(root, "actionId");
             dto.Enabled = root.TryGetProperty("enabled", out var e) && e.ValueKind == JsonValueKind.True;
 
             return dto.Type.Length == 0 ? null : dto;
