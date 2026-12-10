@@ -24,6 +24,14 @@ public static class JobInfo
         [36] = ("BLU", "DPS"), [37] = ("GNB", "TANK"), [38] = ("DNC", "DPS"),
         [39] = ("RPR", "DPS"), [40] = ("SGE", "HEALER"), [41] = ("VPR", "DPS"),
         [42] = ("PCT", "DPS"),
+
+        // 生产职业（无 MP、血量很低，很容易被误判成"数据不对"）
+        [8] = ("CRP", "CRAFTER"), [9] = ("BSM", "CRAFTER"), [10] = ("ARM", "CRAFTER"),
+        [11] = ("GSM", "CRAFTER"), [12] = ("LTW", "CRAFTER"), [13] = ("WVR", "CRAFTER"),
+        [14] = ("ALC", "CRAFTER"), [15] = ("CUL", "CRAFTER"),
+
+        // 采集职业
+        [16] = ("MIN", "GATHERER"), [17] = ("BTN", "GATHERER"), [18] = ("FSH", "GATHERER"),
     };
 
     public static (string Abbr, string Role) Get(uint classJobRowId)

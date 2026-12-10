@@ -114,6 +114,58 @@
 
 ---
 
+## 2.5 运行时实测（M1 真机验证，2026-12-10）
+
+插件在真机加载成功，以下为实测结果：
+
+| 测试 | 结果 |
+| :--- | :--- |
+| WebSocket 握手 + `hello` | ✅ `apiLevel=15, inGame=true, grid=8×5, rowTargeting=false` |
+| `state_snapshot` 20Hz | ✅ 玩家名/等级/HP/职业全部正确 |
+| `target_member` | ✅ `ack ok=true`，随后快照 `targetEntityId` 同步变化 |
+| 连点同一目标 10 次 | ✅ 10 次全部 `ok`，无丢帧、无异常 |
+| `clear_target` | ✅ `targetEntityId` 归 0 |
+| `GET /ui/debug.html` | ✅ 200，6774 字节 |
+| `GET /api/status` | ✅ `{"ok":true,"port":37990,"clients":0}` |
+
+### 只有真机才会暴露的 4 个坑（已全部修掉）
+
+1. **v15 线程护栏：`Not on main thread!`**
+   不只是写目标要切线程——`IObjectTable.SearchByEntityId(...)` 这类**读**操作同样必须在 framework 线程。
+   正确做法：把「查对象 + 判定 + 执行」整段都塞进 `RunOnFrameworkThread(() => ...)`，而不是在外层先校验再进去。
+
+2. **Dalamud 以字节流加载插件 → `Assembly.Location` 为空字符串**
+   于是 `Path.GetDirectoryName(Assembly.Location)` 得到空串，`Path.Combine("", "ui")` = `"ui"`，静态资源永远 404。
+   正确入口：**`IDalamudPluginInterface.AssemblyLocation`（`FileInfo`）**，取 `.DirectoryName`。
+
+3. **`AppContext.BaseDirectory` 是 FFXIV.exe 的目录**，不是插件目录（第一版就是这么 404 的）。
+
+4. **本地插件的安装布局与清单字段**
+   ```
+   installedPlugins\<InternalName>\<AssemblyVersion>\
+       <AssemblyName>.dll / .deps.json / <InternalName>.json
+   ```
+   清单必须含 `InternalName` / `AssemblyVersion` / `DalamudApiLevel`。
+   另外：`InstalledFromUrl` 写 `"OFFICIAL"` 而官方源里没有这个 InternalName 时，Dalamud 会把插件显示为**「已弃用」红叉**（虽然仍可运行）。本地插件应写 `InstalledFromUrl: null` + `IsThirdParty: true`。
+
+### 一条待澄清的观察
+
+在 `/xlsettings` 的「开发版插件位置」里填 `D:\FF高达\CockpitBridge\bin\Debug` 时，UI 报「不是潜在的 Dev 插件的有效路径」。换成纯英文路径未再尝试——最终采用**本地插件目录安装**方式绕过。**未确认**是否与中文路径有关，此处只记录现象，不作为结论。
+
+### 数据层面的两个"非 bug"
+
+- 生产/采集职业 **MP = 0** 是正常的（无 MP 资源）；
+- 未组队时 `party` 只有 1 行且 `inParty=false`，是设计内的回退行为；
+- 职业映射已补齐 8–18（CRP/BSM/ARM/GSM/LTW/WVR/ALC/CUL、MIN/BTN/FSH），角色标注为 `CRAFTER` / `GATHERER`。
+
+### M1 尚未验证的部分
+
+- 多人队伍（8 行真实数据）——需要进本或组队；
+- 断线降级（关游戏 → `lost`）；
+- 浏览器端 `debug.html` 的实际交互（未在浏览器里点过，仅验证 HTTP 200）。
+
+---
+
 ## 3. 文档需要同步修改的点（已执行）
 
 | 位置 | 原假设 | 实测后 |

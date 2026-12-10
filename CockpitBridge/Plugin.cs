@@ -35,7 +35,10 @@ public sealed class Plugin : IDalamudPlugin
         var party = new PartyCollector(partyList, log);
         var executor = new GameActionExecutor(framework, objectTable, targetManager, log);
 
-        this.server = new LocalBridgeServer(this.configuration.Port, log);
+        this.server = new LocalBridgeServer(
+            this.configuration.Port,
+            pluginInterface.AssemblyLocation?.DirectoryName ?? string.Empty,
+            log);
         if (this.server.Port != this.configuration.Port)
         {
             this.log.Information($"[MS-HUD] 端口 {this.configuration.Port} 被占用，改用 {this.server.Port}");

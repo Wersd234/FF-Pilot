@@ -6,8 +6,12 @@ using Dalamud.Plugin.Services;
 namespace CockpitBridge.Executors;
 
 /// <summary>
-/// 指令执行器。铁律：任何来自 WebSocket 的指令都必须经
-/// <see cref="IFramework.RunOnFrameworkThread(Func{Task})"/> 切回主线程再碰游戏对象。
+/// 指令执行器。
+///
+/// 铁律（踩过一次坑）：**任何触碰游戏对象的代码都必须在 framework 线程内**，
+/// 包括 objectTable.SearchByEntityId、targetManager.Target 的读取。
+/// Dalamud v15 对这些访问有线程护栏，跨线程会抛 "Not on main thread!"。
+/// 因此这里不把校验放在外层——整段 switch 都在 RunOnFrameworkThread 内部完成。
 /// </summary>
 public sealed class GameActionExecutor
 {
@@ -30,65 +34,63 @@ public sealed class GameActionExecutor
 
     public async Task<AckDto> HandleAsync(CommandDto command)
     {
-        switch (command.Type)
+        // ping 不碰游戏状态，不必切线程
+        if (command.Type == "ping")
         {
-            case "ping":
-                return Ack(command, true, null);
-
-            case "target_member":
-                return await this.SetTargetAsync(command);
-
-            case "clear_target":
-                return await this.RunOnMainAsync(
-                    () => this.targetManager.Target = null,
-                    command);
-
-            case "target_focus":
-                return await this.RunOnMainAsync(
-                    () =>
-                    {
-                        var current = this.targetManager.Target;
-                        if (current is not null)
-                        {
-                            this.targetManager.FocusTarget = current;
-                        }
-                    },
-                    command);
-
-            default:
-                return Ack(command, false, "bad_params");
-        }
-    }
-
-    private async Task<AckDto> SetTargetAsync(CommandDto command)
-    {
-        if (command.EntityId == 0)
-        {
-            return Ack(command, false, "bad_params");
+            return Ack(command, true, null);
         }
 
-        var target = this.objectTable.SearchByEntityId(command.EntityId);
-        if (target is null)
-        {
-            return Ack(command, false, "not_found");
-        }
-
-        return await this.RunOnMainAsync(
-            () => this.targetManager.Target = target,
-            command);
-    }
-
-    private async Task<AckDto> RunOnMainAsync(Action action, CommandDto command)
-    {
         try
         {
-            await this.framework.RunOnFrameworkThread(action);
-            return Ack(command, true, null);
+            return await this.framework.RunOnFrameworkThread(() => this.Execute(command)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            this.log.Warning($"[MS-HUD] 指令 {command.Type} 执行失败: {ex.Message}");
+            this.log.Warning($"[MS-HUD] 指令 {command.Type} 执行失败: {ex.GetType().Name}: {ex.Message}");
             return Ack(command, false, "exec_failed");
+        }
+    }
+
+    /// <summary>只在 framework 线程上被调用。</summary>
+    private AckDto Execute(CommandDto command)
+    {
+        switch (command.Type)
+        {
+            case "target_member":
+            {
+                if (command.EntityId == 0)
+                {
+                    return Ack(command, false, "bad_params");
+                }
+
+                var target = this.objectTable.SearchByEntityId(command.EntityId);
+                if (target is null)
+                {
+                    return Ack(command, false, "not_found");
+                }
+
+                this.targetManager.Target = target;
+                return Ack(command, true, null);
+            }
+
+            case "clear_target":
+                this.targetManager.Target = null;
+                return Ack(command, true, null);
+
+            case "target_focus":
+            {
+                var current = this.targetManager.Target;
+                if (current is null)
+                {
+                    return Ack(command, false, "not_found");
+                }
+
+                this.targetManager.FocusTarget = current;
+                return Ack(command, true, null);
+            }
+
+            default:
+                return Ack(command, false, "bad_params");
         }
     }
 

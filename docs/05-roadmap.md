@@ -22,8 +22,10 @@
 
 ## M1 · 通信骨架与队友数据
 
-> **状态（2026-12-10）**：代码已交付并通过 `dotnet build`（0 警告 0 错误），**待实机验收**。
-> 已实现：工程/清单、配置持久化、`LocalBridgeServer`（手写 HTTP/WS，仅 127.0.0.1）、`PartyCollector`（含护盾）、`SelfCollector`、`GameActionExecutor`（target_member / clear_target / target_focus）、20Hz 推送 + 变化检测 + 500ms 心跳、`ui/debug.html`。
+> **状态（2026-12-10）**：代码已交付，`dotnet build` 0 警告 0 错误，并**通过实机验收**。
+> 实测：`hello`（apiLevel 15 / grid 8×5）、20Hz `state_snapshot`、`target_member`、连点 ×10、`clear_target`、`/ui/debug.html` 200 全部通过。
+> 已实现：工程/清单、配置持久化、`LocalBridgeServer`（手写 HTTP/WS，仅 127.0.0.1）、`PartyCollector`（含护盾）、`SelfCollector`、`GameActionExecutor`、20Hz 推送 + 变化检测 + 500ms 心跳、`ui/debug.html`。
+> 待办：多人队伍/进本数据、断线降级、浏览器实测；指令去抖尚未实现（文档已定义，随 M2 的 `trigger_cell` 一起做）。
 > 未包含（按计划推迟）：网格绑定解析（M2）、图标服务（M2）、LB 数值（M2）。
 
 **目标**：打通「游戏 → 插件 → WS → 浏览器」的数据链路，并且能反向切目标。
@@ -41,12 +43,12 @@
 
 **验收标准**
 
-- [ ] 进本后浏览器打开 `http://127.0.0.1:37990/ui/debug.html`，队伍 8 行的血量/护盾/Buff 以 20Hz 刷新，肉眼无卡顿；
-- [ ] 单人野外时只有 1 行（自己），不报错；
-- [ ] 点击某行 → 游戏内目标**立即**切换，`ack.ok == true`，切目标的延迟主观上无感（≤ 50ms）；
-- [ ] 连续点同一行 10 次，游戏内不出现"目标闪烁"或重复事件；
-- [ ] 关掉游戏后调试页进入 `lost`，不清空数据；
-- [ ] Dalamud 日志无异常堆栈。
+- [ ] 进本后浏览器打开 `http://127.0.0.1:37990/ui/debug.html`，队伍 8 行的血量/护盾/Buff 以 20Hz 刷新，肉眼无卡顿；（待组队/进本验证）
+- [x] 单人野外时只有 1 行（自己），不报错；（实测：`party=1, inParty=false`）
+- [x] 点击某行 → 游戏内目标**立即**切换，`ack.ok == true`；（实测 WS 直连，未走浏览器点击）
+- [x] 连续点同一行 10 次，游戏内不出现"目标闪烁"或重复事件；（实测 10/10 `ok`）
+- [ ] 关掉游戏后调试页进入 `lost`，不清空数据；（待验证）
+- [x] Dalamud 日志无异常堆栈。
 
 **预估**：3–5 天　**风险**：`IPartyList` 字段差异（低）、护盾取法（中，可降级）
 

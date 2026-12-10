@@ -46,10 +46,25 @@ public sealed class LocalBridgeServer : IDisposable
     private readonly string uiRoot;
     private bool disposed;
 
-    public LocalBridgeServer(int preferredPort, IPluginLog log)
+    public LocalBridgeServer(int preferredPort, string pluginDirectory, IPluginLog log)
     {
         this.log = log;
-        this.uiRoot = Path.Combine(AppContext.BaseDirectory, "ui");
+
+        // Dalamud 可能以字节流方式加载插件（Assembly.Location 为空），
+        // 因此优先用 IDalamudPluginInterface.AssemblyLocation 传进来的目录，再做两级兜底。
+        var root = pluginDirectory;
+        if (string.IsNullOrEmpty(root))
+        {
+            root = Path.GetDirectoryName(typeof(LocalBridgeServer).Assembly.Location) ?? string.Empty;
+        }
+
+        if (string.IsNullOrEmpty(root))
+        {
+            root = AppContext.BaseDirectory;
+        }
+
+        this.uiRoot = Path.Combine(root, "ui");
+        this.log.Information($"[MS-HUD] 静态目录: {this.uiRoot} (exists={Directory.Exists(this.uiRoot)})");
 
         TcpListener? bound = null;
         var port = preferredPort;
